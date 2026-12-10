@@ -38,6 +38,7 @@ if ! doveconf -n > "$OUT/doveconf-n.txt" 2> "$OUT/doveconf-errors.txt"; then
   annotate error "Configuratie ($MODE)" "doveconf -n faalt met de DirectAdmin-configuratie: $(cat "$OUT/doveconf-errors.txt")"
   exit 1
 fi
+echo "--- doveconf -n (synthetische testconfiguratie)"; cat "$OUT/doveconf-n.txt"; cat "$OUT/doveconf-errors.txt"
 dovecot || { tail -50 /var/log/dovecot.log; annotate error "Start ($MODE)" "dovecot start niet"; exit 1; }
 for _ in $(seq 1 30); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done
 sleep 2
@@ -56,10 +57,18 @@ echo "::endgroup::"
 
 echo "::group::Afsluiten"
 doveadm stop || true
-for _ in $(seq 1 30); do pgrep -x dovecot >/dev/null || break; sleep 0.5; done
+# Een zombie telt niet als actief (zie dovecot_running in dovecot_tests.py).
+# pgrep kan in procps-ng 3.3.15 niet op processtatus filteren.
+# shellcheck disable=SC2009
+running() { ps -C dovecot -o stat= 2>/dev/null | grep -qv '^Z'; }
+for _ in $(seq 1 30); do running || break; sleep 0.5; done
+if running; then annotate warning "Shutdown" "dovecot-proces na stop nog actief"; ps -o pid,stat,args -C dovecot; fi
 pkill -9 -f /usr/libexec/dovecot/ 2>/dev/null || true
-pgrep -x dovecot && { annotate warning "Shutdown" "dovecot-proces na stop nog actief"; }
 mkdir -p "$OUT/logs"; cp /var/log/dovecot*.log "$OUT/logs/" 2>/dev/null || true
+echo "::endgroup::"
+# Fouten en waarschuwingen uit de (synthetische) testlogs altijd tonen.
+echo "::group::Fouten en waarschuwingen in de Dovecot-logs"
+grep -hE 'Error|Warning|Panic|Fatal' /var/log/dovecot*.log | tail -100 || true
 echo "::endgroup::"
 [ -f "$OUT/functional-results.md" ] && cat "$OUT/functional-results.md"
 exit "$rc"

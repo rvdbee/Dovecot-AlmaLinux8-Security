@@ -29,9 +29,9 @@ up = envfile(os.path.join(root, "sources/upstream.env"))
 deb = envfile(os.path.join(root, "sources/debian.env"))
 be = envfile(os.path.join(root, "build/build.env"))
 cves = json.load(open(os.path.join(root, "security/cves.json"), encoding="utf-8"))
-lock = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "sources/sha256sums.lock")) if l.strip())
-series = [l.strip() for l in open(os.path.join(root, "patches/series")) if l.strip() and not l.startswith("#")]
-psums = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "patches/SHA256SUMS")) if l.strip())
+lock = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "sources/sha256sums.lock"), encoding="utf-8") if l.strip())
+series = [l.strip() for l in open(os.path.join(root, "patches/series"), encoding="utf-8") if l.strip() and not l.startswith("#")]
+psums = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "patches/SHA256SUMS"), encoding="utf-8") if l.strip())
 patch_cves = {}
 for c in cves["opgelost"]:
     for p in c["patches"]:
@@ -39,7 +39,7 @@ for c in cves["opgelost"]:
 
 
 def touches_pigeonhole(p):
-    txt = open(os.path.join(root, "patches", p), errors="replace").read()
+    txt = open(os.path.join(root, "patches", p), errors="replace", encoding="utf-8").read()
     return bool(re.search(r'^\+\+\+ [^/\s]+/pigeonhole/', txt, re.M))
 
 
@@ -79,7 +79,7 @@ comps = [
 deps = []
 rp = os.path.join(test, "runtime-packages.txt")
 if os.path.exists(rp):
-    for l in open(rp):
+    for l in open(rp, encoding="utf-8"):
         nevra = l.strip()
         m = re.match(r'^(.+)-([^-]+)-([^-]+)\.([^.]+)$', nevra)
         if not m:
@@ -90,7 +90,7 @@ if os.path.exists(rp):
                       "purl": "pkg:rpm/almalinux/%s@%s-%s?arch=%s&distro=almalinux-8" % (n, v, r, a), "scope": "required"})
         deps.append(ref)
 tools = []
-for l in open(os.path.join(build, "toolchain.txt")):
+for l in open(os.path.join(build, "toolchain.txt"), encoding="utf-8"):
     k, _, v = l.partition(":")
     tools.append({"type": "application", "name": k.strip(), "version": v.strip()})
 
@@ -114,5 +114,5 @@ bom = {
                      {"ref": "dovecot", "dependsOn": deps},
                      {"ref": "dovecot-pigeonhole", "dependsOn": ["dovecot"]}],
 }
-json.dump(bom, open(outfile, "w"), indent=1, ensure_ascii=False)
+json.dump(bom, open(outfile, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 print("SBOM: %d componenten, %d core-patches, %d pigeonhole-patches" % (len(comps), len(core_patches), len(pig_patches)))

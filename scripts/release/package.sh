@@ -109,13 +109,13 @@ import hashlib, json, os, re, sys
 root, out, bp, prov = sys.argv[1:5]
 def env(p):
     d = {}
-    for l in open(p):
+    for l in open(p, encoding="utf-8"):
         m = re.match(r'^([A-Z0-9_]+)=(.*)$', l.strip())
         if m: d[m.group(1)] = m.group(2).strip('"')
     return d
 up = env(os.path.join(root, "sources/upstream.env")); be = env(os.path.join(root, "build/build.env"))
 deb = env(os.path.join(root, "sources/debian.env"))
-lock = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "sources/sha256sums.lock")) if l.strip())
+lock = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "sources/sha256sums.lock"), encoding="utf-8") if l.strip())
 def sha(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
 subj = [{"name": n, "digest": {"sha256": sha(os.path.join(out, n))}} for n in sorted(os.listdir(out))
         if os.path.isfile(os.path.join(out, n)) and n.endswith((".tar.gz", ".json")) and n != "provenance.intoto.json"]
@@ -139,7 +139,7 @@ stmt = {"_type": "https://in-toto.io/Statement/v1", "subject": subj,
             "runDetails": {"builder": {"id": "%s/%s/.github/workflows/build-test.yml@%s" % (srv, repo, os.environ.get("GITHUB_REF", ""))},
                            "metadata": {"invocationId": "%s/%s/actions/runs/%s/attempts/%s" % (
                                srv, repo, os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", ""))}}}}
-json.dump(stmt, open(os.path.join(out, "provenance.intoto.json"), "w"), indent=1)
+json.dump(stmt, open(os.path.join(out, "provenance.intoto.json"), "w", encoding="utf-8"), indent=1)
 PY
 
 # 7. Checksums over alles.

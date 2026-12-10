@@ -8,7 +8,9 @@ standaardbibliotheek. Resultaten als JSON en Markdown.
 Gebruik: dovecot_tests.py <uitvoermap>
 """
 import base64
+import glob
 import imaplib
+import io
 import json
 import os
 import poplib
@@ -34,6 +36,15 @@ USERS = {
 
 RESULTS = []
 TESTS = []
+
+
+def utf8_stdio():
+    """Python 3.6 (AlmaLinux 8) schrijft in een C-locale ASCII naar stdout;
+    de testnamen bevatten Nederlandse tekens."""
+    if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+        sys.stdout.flush()
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8",
+                                      errors="replace", line_buffering=True)
 
 
 def ctx():
@@ -98,9 +109,14 @@ def wait_for(fn, timeout=10.0):
 @test("Configuratie valideert (doveconf -n)", "configuratie")
 def t_config():
     out = run(["doveconf", "-n"])
-    assert "auth_cache_size = 0" in out
-    assert re.search(r"auth_mechanisms = plain", out)
-    return "doveconf -n OK (%d regels)" % len(out.splitlines())
+    # doveconf -n toont alleen afwijkingen van de standaard; de waarden zelf
+    # worden daarom met doveconf -h opgevraagd.
+    cache = run(["doveconf", "-h", "auth_cache_size"]).strip()
+    mechs = run(["doveconf", "-h", "auth_mechanisms"]).strip()
+    assert re.match(r"^0( ?[A-Za-z]*)?$", cache), "auth_cache_size = %s" % cache
+    assert mechs.split() == ["plain"], "auth_mechanisms = %s" % mechs
+    return "doveconf -n OK (%d regels); auth_cache_size = %s, auth_mechanisms = %s" % (
+        len(out.splitlines()), cache, mechs)
 
 
 @test("Versie bevat eigen revisie-aanduiding", "build")
@@ -114,30 +130,69 @@ def t_version():
 
 @test("Pigeonhole gebouwd tegen deze Dovecot (revisie en ABI)", "pigeonhole")
 def t_pigeonhole_version():
-    lib = "/usr/lib/dovecot/libdovecot-sieve.so.0"
-    data = open(os.path.realpath(lib), "rb").read()
+    libs = sorted(set(os.path.realpath(p) for p in
+                      glob.glob("/usr/lib*/dovecot/libdovecot-sieve.so*") +
+                      glob.glob("/usr/lib*/libdovecot-sieve.so*")))
+    assert libs, "libdovecot-sieve niet gevonden onder /usr/lib*"
+    lib = libs[0]
+    data = open(lib, "rb").read()
     m = re.search(rb"[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)? \([0-9a-f]+[^)]*\)", data)
     expected = os.environ.get("EXPECT_REVISION", "")
     if expected:
         assert expected.encode() in data, "revisie ontbreekt in %s" % lib
-    log = open("/var/log/dovecot.log", errors="replace").read()
+    log = open("/var/log/dovecot.log", encoding="utf-8", errors="replace").read()
     assert "ABI version" not in log, "ABI-melding in log"
-    return "Pigeonhole %s" % (m.group(0).decode() if m else "?")
+    return "Pigeonhole %s (%s)" % (m.group(0).decode() if m else "?", lib)
 
 
-@test("IMAP 143: plaintext-login geweigerd zonder TLS", "imap")
+# Dovecot beschouwt een verbinding waarbij bron- en doel-IP gelijk zijn als
+# "secured" (login-common/client-common.c: "localhost connections are always
+# secured") en staat dan plaintext-login toe. Om het gedrag voor een externe
+# client te testen, verbinden we daarom vanaf 127.0.0.2 naar 127.0.0.1.
+REMOTE_SRC = ("127.0.0.2", 0)
+
+
+def plain_session(port, greeting_ok):
+    s = socket.create_connection((HOST, port), timeout=15, source_address=REMOTE_SRC)
+    f = s.makefile("rb")
+    greet = f.readline()
+    assert greet.startswith(greeting_ok), greet
+    return s, f
+
+
+def read_tagged(f, tag):
+    data = b""
+    while True:
+        line = f.readline()
+        if not line:
+            raise AssertionError("verbinding gesloten: %r" % data)
+        data += line
+        if line.startswith(tag + b" "):
+            return data
+
+
+@test("IMAP 143 en POP3 110: plaintext-login geweigerd zonder TLS", "imap")
 def t_imap_plain_refused():
-    m = imaplib.IMAP4(HOST, 143)
-    typ, caps = m.capability()
-    capstr = caps[0].decode()
-    assert "LOGINDISABLED" in capstr, capstr
-    try:
-        m.login(*USERS["alice"][:2])
-        raise AssertionError("login zonder TLS werd geaccepteerd")
-    except imaplib.IMAP4.error:
-        pass
-    m.logout()
-    return "LOGINDISABLED vóór STARTTLS"
+    login, pw, _ = USERS["alice"]
+    s, f = plain_session(143, b"* OK")
+    s.sendall(b"a CAPABILITY\r\n")
+    caps = read_tagged(f, b"a")
+    assert b"LOGINDISABLED" in caps, caps
+    assert b"STARTTLS" in caps, caps
+    s.sendall(b'b LOGIN "%s" "%s"\r\n' % (login.encode(), pw.encode()))
+    r = read_tagged(f, b"b")
+    assert re.search(rb"^b (NO|BAD)", r, re.M), r
+    s.sendall(b"c LOGOUT\r\n")
+    s.close()
+    s, f = plain_session(110, b"+OK")
+    s.sendall(b"USER %s\r\n" % login.encode())
+    r1 = f.readline()
+    s.sendall(b"PASS %s\r\n" % pw.encode())
+    r2 = f.readline()
+    assert r1.startswith(b"-ERR") or r2.startswith(b"-ERR"), (r1, r2)
+    s.sendall(b"QUIT\r\n")
+    s.close()
+    return "vanaf 127.0.0.2: LOGINDISABLED en LOGIN geweigerd (IMAP), USER/PASS geweigerd (POP3)"
 
 
 @test("IMAP 143 STARTTLS + login (passwd-file)", "imap")
@@ -308,38 +363,60 @@ def t_pop3s():
 
 @test("TLS: minimaal TLSv1.2, TLSv1.1 geweigerd", "tls")
 def t_tls_versions():
-    res = {}
+    res, out = {}, {}
     for flag in ("-tls1_1", "-tls1_2", "-tls1_3"):
-        p = subprocess.run(["openssl", "s_client", "-connect", "%s:993" % HOST, flag,
-                            "-CAfile", CA, "-servername", "mail.example.test"],
-                           input="", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           universal_newlines=True, timeout=20)
-        ok = "Verify return code: 0 (ok)" in p.stdout and "Cipher is (NONE)" not in p.stdout
-        res[flag] = ok
+        cmd = ["openssl", "s_client", "-connect", "%s:993" % HOST, flag,
+               "-CAfile", CA, "-servername", "mail.example.test"]
+        env = dict(os.environ)
+        if flag == "-tls1_1":
+            # Het crypto-beleid van AlmaLinux 8 laat de client zelf geen TLSv1.1
+            # aanbieden. Zonder systeemconfiguratie en met SECLEVEL 0 biedt de
+            # client het wel aan, zodat de weigering van de server komt.
+            env["OPENSSL_CONF"] = "/dev/null"
+            cmd += ["-cipher", "DEFAULT:@SECLEVEL=0"]
+        p = subprocess.run(cmd, input="", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, timeout=20, env=env)
+        out[flag] = p.stdout
+        res[flag] = "Verify return code: 0 (ok)" in p.stdout and "Cipher is (NONE)" not in p.stdout
     assert not res["-tls1_1"], "TLSv1.1 werd geaccepteerd"
     assert res["-tls1_2"] and res["-tls1_3"], res
-    return "TLSv1.1 geweigerd; TLSv1.2 en TLSv1.3 OK, certificaatketen geverifieerd"
+    m = re.search(r"(alert protocol version|unsupported protocol|no protocols available|"
+                  r"wrong version number|handshake failure|no shared cipher)", out["-tls1_1"])
+    why = m.group(1) if m else "verbinding geweigerd"
+    if why == "no protocols available":
+        # Client weigerde zelf; dan alleen de serverinstelling aantonen.
+        conf = run(["doveconf", "-h", "ssl_min_protocol"]).strip()
+        assert conf in ("TLSv1.2", "TLSv1.3"), conf
+        return "TLSv1.2 en TLSv1.3 OK; TLSv1.1 kon client-side niet worden aangeboden, ssl_min_protocol = %s" % conf
+    return "TLSv1.1 door de server geweigerd (%s); TLSv1.2 en TLSv1.3 OK, certificaatketen geverifieerd" % why
 
 
 @test("Quota: GETQUOTAROOT en weigering bij overschrijding", "quota")
 def t_quota():
+    user = USERS["quota"][0]
     m = imaps_login("quota")
-    typ, data = m.getquotaroot("INBOX")
-    text = repr(data)
-    assert "STORAGE" in text, text
+    typ, dat = m._simple_command("GETQUOTAROOT", "INBOX")
+    roots = m.untagged_responses.pop("QUOTAROOT", None)
+    quota = m.untagged_responses.pop("QUOTA", None)
     m.logout()
+    diag = "GETQUOTAROOT %s %r, QUOTAROOT=%r, QUOTA=%r" % (typ, dat, roots, quota)
+    if not quota or b"STORAGE" not in b" ".join(quota):
+        raise AssertionError(diag + "\n--- doveadm quota get:\n" +
+                             run(["doveadm", "quota", "get", "-u", user], check=False) +
+                             "\n--- doveadm user:\n" + run(["doveadm", "user", user], check=False))
     big = msg("Te groot", body=("Q" * 998 + "\r\n") * 100)  # ~100 kB > 64 kB quota
     try:
-        r = lmtp_deliver(USERS["quota"][0], big)
+        r = lmtp_deliver(user, big)
         raise AssertionError("bericht boven quota werd geaccepteerd: %r" % (r,))
     except smtplib.SMTPRecipientsRefused as e:
-        code = list(e.recipients.values())[0][0]
+        code, text = list(e.recipients.values())[0]
     except smtplib.SMTPDataError as e:
-        code = e.smtp_code
-    assert 500 <= code < 600, code
-    out = run(["doveadm", "quota", "get", "-u", USERS["quota"][0]])
+        code, text = e.smtp_code, e.smtp_error
+    assert 500 <= code < 600, (code, text)
+    out = run(["doveadm", "quota", "get", "-u", user])
     assert "STORAGE" in out, out
-    return "quota zichtbaar (%s); te groot bericht geweigerd met %d" % (text.strip()[:80], code)
+    return "%s; te groot bericht geweigerd met %d %s" % (
+        b" ".join(quota).decode(errors="replace")[:80], code, text.decode(errors="replace")[:60])
 
 
 def managesieve(user, commands):
@@ -354,9 +431,13 @@ def managesieve(user, commands):
             if not line:
                 raise AssertionError("verbinding gesloten")
             lines.append(line)
-            m = re.match(rb".*\{(\d+)\}\r\n$", line)
+            m = re.match(rb".*\{(\d+)\+?\}\r\n$", line)
             if m:
                 lines.append(f.read(int(m.group(1))))
+                if re.match(rb"^(OK|NO|BYE)", line):
+                    # statusregel met de tekst als literal: rest van de regel
+                    lines.append(f.readline())
+                    return b"".join(lines)
                 continue
             if re.match(rb"^(OK|NO|BYE)", line):
                 return b"".join(lines)
@@ -424,15 +505,17 @@ def t_sieve_filter():
 @test("Sieve-hulpprogramma's (sievec, sieve-test)", "pigeonhole")
 def t_sieve_tools():
     path = "/tmp/t.sieve"
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write('require "fileinto";\nif header :is "x-test" "1" { fileinto "INBOX.test"; }\n')
     run(["sievec", path])
     assert os.path.exists("/tmp/t.svbin")
-    with open("/tmp/m.eml", "w") as f:
+    with open("/tmp/m.eml", "w", encoding="utf-8") as f:
         f.write("X-Test: 1\nSubject: s\n\nbody\n")
-    out = run(["sieve-test", path, "/tmp/m.eml"])
+    # Als root moet sieve-test een gebruiker krijgen (userdb-lookup, daarna
+    # privileges naar die gebruiker); anders weigert het terecht.
+    out = run(["sieve-test", "-u", USERS["alice"][0], path, "/tmp/m.eml"])
     assert "INBOX.test" in out, out
-    return "sievec en sieve-test OK"
+    return "sievec en sieve-test (als %s) OK" % USERS["alice"][0]
 
 
 @test("doveadm user/auth test", "auth")
@@ -452,15 +535,21 @@ def t_reload_restart():
     m.logout()
     run(["doveadm", "stop"])
 
-    def stopped():
-        return subprocess.run(["pgrep", "-x", "dovecot"], stdout=subprocess.PIPE).returncode != 0
-    assert wait_for(stopped, 15), "dovecot stopt niet"
+    assert wait_for(lambda: not dovecot_running(), 15), "dovecot stopt niet"
     run(["dovecot"])
     assert wait_for(lambda: os.path.exists("/var/run/dovecot/master.pid"), 15)
     time.sleep(2)
     m = wait_for(lambda: _try_login(), 15)
     assert m, "na herstart geen login mogelijk"
     return "reload, stop en start OK"
+
+
+def dovecot_running():
+    """Draait er een dovecot-masterproces? Een zombie telt niet: zonder init
+    in de container ruimt niemand het beëindigde, gedaemoniseerde proces op."""
+    out = subprocess.run(["ps", "-C", "dovecot", "-o", "stat="], stdout=subprocess.PIPE,
+                         universal_newlines=True).stdout
+    return any(st and not st.startswith("Z") for st in out.split())
 
 
 def _try_login():
@@ -477,7 +566,7 @@ def t_logs_clean():
     bad = []
     for lf in ("/var/log/dovecot.log", "/var/log/dovecot-lmtp-errors.log", "/var/log/dovecot-sieve-errors.log"):
         if os.path.exists(lf):
-            for line in open(lf, errors="replace"):
+            for line in open(lf, encoding="utf-8", errors="replace"):
                 if re.search(r"Panic|Fatal|segfault|killed with signal", line):
                     bad.append(line.strip())
     assert not bad, "\n".join(bad[:20])
@@ -485,6 +574,7 @@ def t_logs_clean():
 
 
 def main():
+    utf8_stdio()
     outdir = sys.argv[1]
     os.makedirs(outdir, exist_ok=True)
     tests = TESTS
@@ -501,10 +591,10 @@ def main():
             failed += 1
         dur = time.time() - start
         RESULTS.append({"test": name, "gebied": area, "status": status, "detail": str(detail)[:2000], "duur_s": round(dur, 2)})
-        print("[%s] %s (%.1fs) %s" % (status, name, dur, str(detail)[:300]), flush=True)
-    with open(os.path.join(outdir, "functional-results.json"), "w") as f:
+        print("[%s] %s (%.1fs) %s" % (status, name, dur, str(detail)[:300 if status == "PASS" else 4000]), flush=True)
+    with open(os.path.join(outdir, "functional-results.json"), "w", encoding="utf-8") as f:
         json.dump(RESULTS, f, indent=2, ensure_ascii=False)
-    with open(os.path.join(outdir, "functional-results.md"), "w") as f:
+    with open(os.path.join(outdir, "functional-results.md"), "w", encoding="utf-8") as f:
         f.write("# Functionele tests\n\n| Gebied | Test | Resultaat | Detail |\n|---|---|---|---|\n")
         for r in RESULTS:
             d = r["detail"].replace("|", "\\|").replace("\n", " ")[:300]

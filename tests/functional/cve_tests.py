@@ -9,6 +9,7 @@ elke test 'niet kwetsbaar' opleveren, anders faalt de job.
 
 Gebruik: cve_tests.py <uitvoermap> <patched|vanilla>
 """
+import io
 import json
 import os
 import re
@@ -22,6 +23,15 @@ CA = "/etc/dovecot/test-ca/ca.crt"
 USER = ("alice@example.test", "VirtTest-Only-alice")
 LOGS = ["/var/log/dovecot.log", "/var/log/dovecot-sieve-errors.log", "/var/log/dovecot-lmtp-errors.log"]
 TESTS = []
+
+
+def utf8_stdio():
+    """Python 3.6 (AlmaLinux 8) schrijft in een C-locale ASCII naar stdout;
+    de testnamen bevatten Nederlandse tekens."""
+    if (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
+        sys.stdout.flush()
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8",
+                                      errors="replace", line_buffering=True)
 
 
 def cve(ids, title):
@@ -98,6 +108,17 @@ def timed(fn):
         return None, time.time() - start, e
 
 
+def send_big(s, data):
+    """Verstuurt een groot commando. Een server die de verbinding tijdens het
+    versturen sluit (BYE + close, of RST) is geen testfout maar een afwijzing;
+    die wordt als exceptie teruggegeven in plaats van opgegooid."""
+    try:
+        s.sendall(data)
+        return None
+    except (OSError, ssl.SSLError) as e:
+        return e
+
+
 # ------------------------------------------------------------------- tests
 
 @cve(["CVE-2026-33607"], "IMAP LIST-patroon met exponentiële backtracking")
@@ -110,30 +131,47 @@ def c_list_redos():
     r, dur, err = timed(lambda: c.cmd(b'LIST "" "' + pattern + b'"', timeout=15))
     c.close()
     vulnerable = err is not None or dur > 5
-    return vulnerable, "LIST duurde %.2fs%s" % (dur, " (time-out)" if err else "")
+    return vulnerable, "LIST duurde %.2fs%s" % (dur, (" (%s)" % type(err).__name__) if err else "")
+
+
+def id_command_time(npairs):
+    s = socket.create_connection((HOST, 993), timeout=120)
+    s = ctx().wrap_socket(s)
+    f = s.makefile("rb")
+    f.readline()
+    pairs = b" ".join(b'"k%d" "v"' % i for i in range(npairs))
+    start = time.time()
+    closed = send_big(s, b"i1 ID (" + pairs + b")\r\n")
+    resp, err = b"", None
+    try:
+        while closed is None:
+            l = f.readline()
+            resp += l
+            if not l or l.startswith(b"i1 "):
+                break
+    except Exception as e:  # noqa
+        err = e
+    dur = time.time() - start
+    s.close()
+    return dur, closed, err
 
 
 @cve(["CVE-2026-42391"], "Pre-login ID met zeer veel parameters (CPU/geheugen)")
 def c_id_params():
-    s = socket.create_connection((HOST, 993), timeout=60)
-    s = ctx().wrap_socket(s)
-    f = s.makefile("rb")
-    f.readline()
-    pairs = b" ".join(b'"k%d" "v"' % i for i in range(30000))
-    start = time.time()
-    s.sendall(b"i1 ID (" + pairs + b")\r\n")
-    try:
-        while True:
-            l = f.readline()
-            if not l or l.startswith(b"i1 "):
-                break
-        dur = time.time() - start
-        err = None
-    except Exception as e:  # noqa
-        dur, err = time.time() - start, e
-    s.close()
-    vulnerable = err is not None or dur > 3
-    return vulnerable, "ID met 30.000 paren: %.2fs%s" % (dur, " (time-out)" if err else "")
+    """De kwetsbare code is kwadratisch in het aantal parameters; de fix maakt
+    de verwerking lineair. Gemeten bij 10.000 en 80.000 paren (8x): lineair
+    geeft ongeveer 8x de tijd, kwadratisch ongeveer 64x."""
+    before = log_size()
+    t_small, _, err1 = id_command_time(10000)
+    t_big, closed, err2 = id_command_time(80000)
+    time.sleep(1)
+    bad = panics(new_log_lines(before))
+    ratio = t_big / max(t_small, 0.05)
+    timeout = isinstance(err1, socket.timeout) or isinstance(err2, socket.timeout)
+    vulnerable = timeout or bool(bad) or (t_big > 3 and ratio > 20)
+    return vulnerable, "10.000 paren: %.2fs, 80.000 paren: %.2fs (factor %.0f; lineair ~8, kwadratisch ~64)%s%s" % (
+        t_small, t_big, ratio, "; server sloot verbinding" if closed else "",
+        "; log: " + bad[0][:160] if bad else "")
 
 
 @cve(["CVE-2026-27857", "CVE-2026-42006"], "Pre-login commando met extreem veel geneste lijsten")
@@ -142,7 +180,8 @@ def c_nesting():
     s = ctx().wrap_socket(s)
     f = s.makefile("rb")
     f.readline()
-    s.sendall(b"n1 NOOP " + b"(" * 200000 + b"\r\n")
+    before = log_size()
+    closed = send_big(s, b"n1 NOOP " + b"(" * 200000 + b"\r\n")
     resp = b""
     try:
         while True:
@@ -153,12 +192,19 @@ def c_nesting():
     except Exception:
         pass
     s.close()
-    limited = b"BAD" in resp or b"BYE" in resp or b"Too many" in resp
-    return (not limited), "antwoord: %r" % resp[-160:]
+    time.sleep(1)
+    bad = panics(new_log_lines(before))
+    limited = re.search(rb"Too many '\('", resp) is not None or closed is not None
+    return (not limited) or bool(bad), "antwoord: %r%s%s" % (
+        resp[-160:], "; server sloot verbinding tijdens verzenden" if closed else "",
+        "; log: " + bad[0][:160] if bad else "")
 
 
 @cve(["CVE-2026-33605"], "ManageSieve-login: losse CR in pre-auth commando")
 def c_managesieve_cr():
+    """Kwetsbaar: managesieve-login ziet een losse CR als regeleinde en roept
+    daarna voor de ontbrekende LF i_unreached() aan (panic, pre-auth). Met de
+    fix volgt een foutmelding 'CR sent without LF' en blijft het proces heel."""
     before = log_size()
     s = socket.create_connection((HOST, 4190), timeout=15)
     f = s.makefile("rb")
@@ -166,8 +212,8 @@ def c_managesieve_cr():
         l = f.readline()
         if not l or l.startswith(b"OK"):
             break
-    s.sendall(b'AUTHENTICATE "PLAIN" "a\rb"\r\nNOOP\r\n')
-    s.settimeout(10)
+    s.sendall(b"NOOP\rX")
+    s.settimeout(5)
     try:
         data = s.recv(4096)
     except Exception:
@@ -195,16 +241,22 @@ def c_managesieve_truncated():
     return cpu > 50, "hoogste CPU managesieve-login na afbreken: %.1f%%" % cpu
 
 
-@cve(["CVE-2026-52687"], "IMAP COMPRESS met andere algoritmen dan DEFLATE")
+@cve(["CVE-2026-52687"], "IMAP COMPRESS met een ander algoritme dan het geadverteerde DEFLATE")
 def c_compress_algos():
+    """Kwetsbaar: COMPRESS accepteert elk ingebouwd algoritme (bijv. ZSTD,
+    met een veel groter geheugenvenster), ook al wordt alleen DEFLATE
+    geadverteerd. Met de fix wordt alleen DEFLATE geaccepteerd."""
     c = Imap()
     c.login()
-    r = c.cmd(b"CAPABILITY")
-    caps = b"".join(r)
+    caps = b"".join(c.cmd(b"CAPABILITY"))
     algos = re.findall(rb"COMPRESS=(\w+)", caps)
+    r = c.cmd(b"COMPRESS ZSTD")
     c.close()
+    last = r[-1].strip()
+    accepted = last.split()[1:2] == [b"OK"]
     others = [a for a in algos if a.upper() != b"DEFLATE"]
-    return bool(others), "geadverteerd: %s" % b",".join(algos).decode()
+    return accepted or bool(others), "geadverteerd: %s; COMPRESS ZSTD -> %r" % (
+        b",".join(algos).decode(), last[:80])
 
 
 @cve(["CVE-2026-40014", "CVE-2026-40017"], "IMAP THREAD met kwaadaardige References-headers")
@@ -223,7 +275,8 @@ def c_thread_refs():
     c.cmd(b"SELECT INBOX")
     r, dur, err = timed(lambda: c.cmd(b"THREAD REFERENCES UTF-8 ALL", timeout=30))
     c.close()
-    return (err is not None or dur > 10), "THREAD duurde %.2fs%s" % (dur, " (time-out)" if err else "")
+    return (err is not None or dur > 10), "THREAD duurde %.2fs%s" % (
+        dur, (" (%s: %s)" % (type(err).__name__, err)) if err else "")
 
 
 @cve(["CVE-2025-59028"], "SASL: ongeldige base64 mag de auth-verbinding van het login-proces niet verbreken")
@@ -264,6 +317,7 @@ def c_sasl_base64():
 
 
 def main():
+    utf8_stdio()
     outdir, mode = sys.argv[1], sys.argv[2]
     os.makedirs(outdir, exist_ok=True)
     results = []
@@ -279,7 +333,7 @@ def main():
             failures += 1
         results.append({"cve": ids, "test": title, "build": mode, "resultaat": status, "detail": detail})
         print("[%s] %s %s: %s" % (status, ",".join(ids), title, detail), flush=True)
-    with open(os.path.join(outdir, "cve-results-%s.json" % mode), "w") as f:
+    with open(os.path.join(outdir, "cve-results-%s.json" % mode), "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
     return 1 if failures else 0
 
