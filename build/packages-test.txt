@@ -1,0 +1,11 @@
+# Runtime- en testpakketten voor de functionele tests (officiële AlmaLinux 8-repo's).
+openssl
+pam
+python3
+procps-ng
+shadow-utils
+util-linux
+zstd
+iproute
+nmap-ncat
+which

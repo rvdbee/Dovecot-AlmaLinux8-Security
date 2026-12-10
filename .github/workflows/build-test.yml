@@ -1,0 +1,122 @@
+# Build en test van Dovecot 2.4.1-4 + Pigeonhole 2.4.1-4 met de Debian-
+# beveiligingsbackports, op AlmaLinux 8 (GCC 8.5, PCRE2 10.32).
+#
+# - Alleen tijdelijke GitHub-hosted runners; geen verbinding met DA01.
+# - Minimale rechten (contents: read). Geen secrets, geen deployment.
+# - Externe actions vastgezet op commit-SHA.
+# - Het installatie-artifact is een kandidaat: installatie op DA01 vereist
+#   altijd expliciete menselijke goedkeuring (zie docs/installatie-concept.md).
+name: Build en test
+
+on:
+  push:
+    branches: ['main', 'claude/**']
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  provenance:
+    name: Herkomst van de patches bewijzen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Debian-bron ophalen via de Debian-vertrouwensketen
+        run: scripts/inventory/debian-source.sh . out/debian > out-debian.log 2>&1 || { cat out-debian.log; exit 1; }
+      - name: Patches byte-voor-byte vergelijken
+        run: scripts/verify-patch-provenance.sh . out/debian
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: |
+            out/debian/verification.md
+            out/debian/patches.md
+          retention-days: 90
+
+  build:
+    name: Build (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [patched, vanilla]
+    container:
+      # almalinux:8, vastgezet op digest (2026-11-16); zelfde waarde als build/build.env
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bouwafhankelijkheden (officiële AlmaLinux 8-repo's)
+        run: scripts/ci/install-build-deps.sh . out/build-${{ matrix.mode }}
+      - name: Compileren en upstream-tests als niet-root-gebruiker
+        run: |
+          . build/build.env
+          useradd -m builder
+          mkdir -p "$BUILD_DIR" /tmp/out
+          chown builder: "$BUILD_DIR" /tmp/out
+          runuser -u builder -- scripts/build.sh "$PWD" "${{ matrix.mode }}" /tmp/out
+      - name: Uitvoer verzamelen
+        if: always()
+        run: |
+          mkdir -p out/build-${{ matrix.mode }}
+          cp -a /tmp/out/. out/build-${{ matrix.mode }}/ 2>/dev/null || true
+          ls -la out/build-${{ matrix.mode }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: build-${{ matrix.mode }}
+          path: out/build-${{ matrix.mode }}
+          retention-days: 30
+          if-no-files-found: error
+
+  test:
+    name: Functionele en CVE-tests (${{ matrix.mode }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [patched, vanilla]
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ matrix.mode }}
+          path: out/build
+      - name: Alleen runtime- en testpakketten installeren (geen -devel)
+        run: |
+          mapfile -t RT < <(grep -vE '^\s*(#|$)' build/packages-runtime.txt)
+          mapfile -t TP < <(grep -vE '^\s*(#|$)' build/packages-test.txt)
+          dnf -y -q --setopt=install_weak_deps=False install "${RT[@]}" "${TP[@]}" file
+          if rpm -qa | grep -E -- '-devel-' ; then echo "devel-pakketten aanwezig in testomgeving"; exit 1; fi
+      - name: Tests uitvoeren
+        run: tests/functional/run.sh "$PWD" out/build/stage.tar.gz "${{ matrix.mode }}" out/test-${{ matrix.mode }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-${{ matrix.mode }}
+          path: out/test-${{ matrix.mode }}
+          retention-days: 30
