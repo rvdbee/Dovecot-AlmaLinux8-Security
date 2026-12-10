@@ -710,5 +710,16 @@
    "omschrijving": "Pre-auth oneindige lus bij afgekapt quoted argument.",
    "reden": "Kwetsbare code geïntroduceerd in 2.4.3 (Debian-tracker: not-affected voor 2.4.1)."
   }
+ ],
+ "aanvullende_upstream_fixes": [
+  {
+   "patch": "upstream/core-58b051c84-istream-binary-converter-heap-use-after-free.patch",
+   "upstream": "core:58b051c840a2863a729b96ea772f29ac1198eedf",
+   "upstream_versie": "2.4.5",
+   "omschrijving": "Heap-use-after-free in istream-binary-converter bij een MIME-deel zonder body (Content-Transfer-Encoding: binary zonder Content-Type, direct gevolgd door een boundary).",
+   "blootstelling_da01": "ja",
+   "toelichting": "IMAP APPEND met BINARY-literal, alleen na inloggen; geheugencorruptie in het eigen imap-proces. Geen CVE, niet door Debian overgenomen.",
+   "test": "upstream-unittest test-istream-binary-converter (make check)"
+  }
  ]
 }

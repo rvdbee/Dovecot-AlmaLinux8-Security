@@ -28,7 +28,9 @@ DirectAdmin-compilatieopties.
 - 41 CVE's opgelost die op 2.4.1-4 van toepassing zijn; 5 niet van toepassing.
   Per CVE: `docs/cve-matrix.md`.
 - 164 Debian-patches + 1 DirectAdmin-patch, byte-identiek aan de bron en
-  zonder fuzz toegepast: `docs/patches.md`.
+  zonder fuzz toegepast, plus 1 officiële upstream-fix zonder CVE
+  (heap-use-after-free bij IMAP `APPEND`, niet door Debian overgenomen):
+  `docs/patches.md`.
 - Wat niet is opgelost of aangetoond: `docs/resterende-risicos.md`.
 
 ## Workflows

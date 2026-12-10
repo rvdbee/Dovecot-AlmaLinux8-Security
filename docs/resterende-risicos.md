@@ -15,15 +15,16 @@ niet van toepassing (code bestaat niet in 2.4.1-4 of alleen in Dovecot Pro).
 De patches zijn byte-identiek aan Debian (gecontroleerd in elke CI-run) en
 passen zonder fuzz.
 
-## 2. Upstream-fixes zonder CVE na 2.4.1 die niet in Debian zitten
+## 2. Upstream-fixes zonder CVE na 2.4.1
 
 Upstream (2.4.2 t/m 2.4.5) bevat ook robuustheidsfixes zonder CVE-nummer.
 Debian heeft die niet als beveiligingsupdate overgenomen. Beoordeeld tegen de
-broncode van 2.4.1-4 en de configuratie van DA01:
+broncode van 2.4.1-4 en de configuratie van DA01 (alleen de eerste is in deze
+build opgenomen):
 
 | Upstream-fix | Raakt 2.4.1-4 op DA01? | Inschatting |
 |---|---|---|
-| `istream-binary-converter`: heap-use-after-free bij een MIME-deel zonder body (`58b051c84`, 2.4.5) | **Ja.** Bereikbaar via IMAP `APPEND` met een BINARY-literal (`~{n}`), alleen na inloggen. | **Middel.** Geheugencorruptie in het eigen `imap`-proces van een ingelogde gebruiker. Dat proces draait onder de systeemgebruiker van het DirectAdmin-account; misbruik is lastig maar niet uitgesloten. Kleine, op zichzelf staande upstream-commit: **kandidaat om toe te voegen** (vereist jouw akkoord). |
+| `istream-binary-converter`: heap-use-after-free bij een MIME-deel zonder body (`58b051c84`, 2.4.5) | **Ja.** Bereikbaar via IMAP `APPEND` met een BINARY-literal (`~{n}`), alleen na inloggen. | **Middel.** Geheugencorruptie in het eigen `imap`-proces van een ingelogde gebruiker. Dat proces draait onder de systeemgebruiker van het DirectAdmin-account; misbruik is lastig maar niet uitgesloten. **Opgenomen** als letterlijke upstream-commit (`patches/upstream/`, herkomst in CI gecontroleerd, upstream-unittest draait mee). Kan op verzoek weer worden verwijderd. |
 | `istream-binary-converter`: onbegrensde recursie (`d235653eb`, 2.4.5) | Zelfde pad | Laag: met `-O2` (zoals hier) wordt dit een staartaanroep volgens de commit. |
 | `message-parser-from-parts`: lezen van 1 byte vóór een buffer bij een lege preamble (`28d545da8`, 2.4.5) | Waarschijnlijk ja (IMAP FETCH van gecachete MIME-structuur) | Laag: leesactie van één byte, geen schrijfactie. |
 | `thread`: panic bij parallelle `THREAD` in meerdere verbindingen (`83f259355`, 2.4.5) | Mogelijk (oorzaak sinds 2017 aanwezig) | Laag: gecontroleerde afbreking van het eigen `imap`-proces; `client_limit = 1`. |
@@ -49,6 +50,14 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   gebruik), echte Exim- en Roundcube-integratie (alleen op protocolniveau
   nagebootst), systemd (de container draait zonder systemd), CSF, SELinux,
   belasting en langdurige werking.
+- Eén upstream-test faalt bekend en wordt zichtbaar als waarschuwing
+  gerapporteerd (`tests/known-upstream-failures.txt`): Pigeonhole
+  `pipe/errors.svtest` 'Timeout'. Oorzaak is een fout in upstream
+  `lib-program-client` (ook nog in 2.4.5): als een extern programma binnen
+  dezelfde milliseconde start en zijn invoer krijgt, wordt de time-out niet
+  gezet. Faalt even vaak in de referentiebuild. Niet relevant voor DA01: de
+  extprograms-plugin (`vnd.dovecot.pipe`/`filter`/`execute`) staat in de
+  DirectAdmin-configuratie niet aan.
 - De tests gebruiken de standaardconfiguratie van DirectAdmin 1.717 plus de
   opgegeven maatregelen van DA01. De werkelijke configuratie van DA01 kan
   afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met

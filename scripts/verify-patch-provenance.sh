@@ -34,7 +34,31 @@ if [ -n "$DA" ] && [ -d "$DA/custombuild/patches" ]; then
     fi
   done
 fi
+# Upstream-fixes (patches/upstream/<repo>-<sha>-*.patch) moeten letterlijk de
+# upstream-commit zijn: commit-id uit de kop en de volledige diff worden
+# vergeleken met 'git format-patch' van github.com/dovecot/<repo>.
+up_ok=0
+for f in "$ROOT"/patches/upstream/*.patch; do
+  [ -e "$f" ] || continue
+  command -v git >/dev/null || { apt-get install -y -q --no-install-recommends git ca-certificates >/dev/null; }
+  b="$(basename "$f")"; repo="${b%%-*}"
+  sha="$(sed -n '1s/^From \([0-9a-f]\{40\}\) .*/\1/p' "$f")"
+  case "$repo" in core|pigeonhole) ;; *) annotate error "Upstream-patch" "$b: onbekende repository '$repo'"; fail=1; continue;; esac
+  [ -n "$sha" ] || { annotate error "Upstream-patch" "$b: geen commit-id in de kop"; fail=1; continue; }
+  t="$(mktemp -d)"
+  if git -C "$t" init -q && git -C "$t" fetch -q --depth 2 "https://github.com/dovecot/$repo.git" "$sha" \
+     && git -C "$t" format-patch --full-index -1 --stdout "$sha" > "$t/up.patch"; then
+    if cmp -s <(sed -n '/^diff --git/,$p' "$f" | sed '/^-- $/,$d') <(sed -n '/^diff --git/,$p' "$t/up.patch" | sed '/^-- $/,$d'); then
+      up_ok=$((up_ok+1))
+    else
+      annotate error "Upstream-patch wijkt af" "$b is niet gelijk aan dovecot/$repo@$sha"; fail=1
+    fi
+  else
+    annotate error "Upstream-patch" "commit $sha niet op te halen uit dovecot/$repo"; fail=1
+  fi
+  rm -rf "$t"
+done
 [ "$fail" -eq 0 ] || exit 1
-msg="Alle $(find "$ROOT/patches/debian" -name '*.patch' | wc -l) Debian-patches en series.debian zijn byte-identiek aan de geverifieerde Debian-bron ($(sed -n 's/^DEBIAN_VERSION=//p' "$ROOT/sources/debian.env"))."
+msg="Alle $(find "$ROOT/patches/debian" -name '*.patch' | wc -l) Debian-patches en series.debian zijn byte-identiek aan de geverifieerde Debian-bron ($(sed -n 's/^DEBIAN_VERSION=//p' "$ROOT/sources/debian.env")); $up_ok upstream-fix(es) gelijk aan de upstream-commit."
 echo "$msg" > "$DEB/patch-provenance.txt"
 annotate notice "Patchherkomst" "$msg"

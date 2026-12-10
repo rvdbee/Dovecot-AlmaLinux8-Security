@@ -56,6 +56,20 @@ L.append("|---|---|---|---|---|")
 for c in cves["niet_van_toepassing"]:
     L.append("| [%s](https://security-tracker.debian.org/tracker/%s) | %s | %s | %s | %s |" % (
         c["cve"], c["cve"], c["ernst"], c["component"], c["omschrijving"], c["reden"]))
+extra = cves.get("aanvullende_upstream_fixes", [])
+if extra:
+    L.append("\n## Aanvullende upstream-fixes zonder CVE (%d)\n" % len(extra))
+    L.append("Officiële upstream-commits voor beveiligingsrelevante fouten zonder CVE die Debian niet "
+             "heeft overgenomen. Beoordeling: `docs/resterende-risicos.md` §2.\n")
+    L.append("| Upstream | Versie | Omschrijving | Blootgesteld op DA01 | Toelichting | Test | Status |")
+    L.append("|---|---|---|---|---|---|---|")
+    for e in extra:
+        repo, sha = e["upstream"].split(":")
+        L.append("| [%s:%s](https://github.com/dovecot/%s/commit/%s) | %s | %s | %s | %s | %s | gepatcht |" % (
+            repo, sha[:10], repo, sha, e["upstream_versie"], e["omschrijving"],
+            exp_label.get(e["blootstelling_da01"], e["blootstelling_da01"]), e["toelichting"], e["test"]))
+        if e["patch"] not in series:
+            print("%s staat niet in patches/series" % e["patch"]); sys.exit(1)
 L.append("\n## Patches per CVE\n")
 for c in cves["opgelost"]:
     L.append("- **%s**: " % c["cve"] + ", ".join("`%s`" % p.split("/", 1)[1] for p in c["patches"]))
@@ -75,6 +89,10 @@ for i, p in enumerate(series, 1):
     m = match.get(p, {})
     if p.startswith("directadmin/"):
         kind = "DirectAdmin"
+    elif p.startswith("upstream/"):
+        kind = "upstream-fix zonder CVE"
+        first = open(os.path.join(root, "patches", p), encoding="utf-8").readline().split()
+        m = {"upstream_commit": "%s:%s" % (p.split("/")[1].split("-")[0], first[1]), "gelijkheid_pct": 100}
     elif p in patch_cves:
         kind = "beveiliging"
     else:

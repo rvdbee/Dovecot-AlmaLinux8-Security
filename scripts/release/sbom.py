@@ -44,7 +44,7 @@ def touches_pigeonhole(p):
 
 
 def patch_entry(p):
-    e = {"type": "backport" if p.startswith("debian/") else "unofficial",
+    e = {"type": "backport" if p.startswith(("debian/", "upstream/")) else "unofficial",
          "diff": {"url": "patches/" + p, "text": {"content": psums[p], "contentType": "text/plain"}}}
     r = [{"type": "security", "id": c, "source": {"name": "NVD", "url": "https://nvd.nist.gov/vuln/detail/" + c}}
          for c in patch_cves.get(p, [])]

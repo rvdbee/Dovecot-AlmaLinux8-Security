@@ -148,7 +148,7 @@ done
 # instabiele tests te onderscheiden van echte fouten. Slaagt een herhaling,
 # dan volgt een waarschuwing en een vermelding in flaky-tests.txt; faalt elke
 # poging, dan faalt de build.
-: > "$OUT/flaky-tests.txt"
+: > "$OUT/flaky-tests.txt"; : > "$OUT/known-upstream-failures.txt"
 if ! make -k -C "$W/src/pigeonhole" test-plugins > "$LOG/test-pigeonhole-plugins.log" 2>&1; then
   grep -E 'Test case:|FAILED|^FAIL:' "$LOG/test-pigeonhole-plugins.log" || true
   mapfile -t FAILED < <(grep -oE '\[Makefile:[0-9]+: tests/plugins/[^]]+\.svtest\]' "$LOG/test-pigeonhole-plugins.log" \
@@ -157,21 +157,32 @@ if ! make -k -C "$W/src/pigeonhole" test-plugins > "$LOG/test-pigeonhole-plugins
   still=()
   for c in "${FAILED[@]}"; do
     ok=0
+    rlog="$LOG/retry-$(echo "$c" | tr '/.' '__').log"
     for attempt in 1 2; do
       t0="$(date +%s%N)"
-      if make -C "$W/src/pigeonhole" "$c" >> "$LOG/test-pigeonhole-plugins-retry.log" 2>&1; then ok=1; fi
+      if make -C "$W/src/pigeonhole" "$c" > "$rlog" 2>&1; then ok=1; fi
       echo "herhaling $attempt van $c: $([ "$ok" = 1 ] && echo geslaagd || echo mislukt) na $(( ($(date +%s%N) - t0) / 1000000 )) ms"
+      cat "$rlog" >> "$LOG/test-pigeonhole-plugins-retry.log"
       [ "$ok" = 1 ] && break
     done
     if [ "$ok" = 1 ]; then
       echo "$c" >> "$OUT/flaky-tests.txt"
       annotate warning "Instabiele Pigeonhole plugin-test" "$c faalde in de eerste run en slaagde bij herhaling"
+      continue
+    fi
+    # Bekende upstream-fout? Alleen de vermelde subtest(s) mogen falen.
+    allowed="$(awk -F'|' -v c="$c" '$1=="pigeonhole" && $2==c {print $3}' "$ROOT/tests/known-upstream-failures.txt")"
+    failed_sub="$(sed -n "s/^ *[0-9]*: Test '\(.*\)' FAILED.*/\1/p" "$rlog" | sort -u)"
+    if [ -n "$allowed" ] && [ -n "$failed_sub" ] && [ -z "$(comm -23 <(echo "$failed_sub") <(echo "$allowed" | sort -u))" ] \
+       && ! grep -q 'Test CASE FAILED' "$rlog"; then
+      echo "$c|$(echo "$failed_sub" | paste -sd,)" >> "$OUT/known-upstream-failures.txt"
+      annotate warning "Bekende upstream-testfout" "$c: subtest '$(echo "$failed_sub" | paste -sd,)' faalt door een upstream-fout (zie tests/known-upstream-failures.txt)"
     else
       still+=("$c")
     fi
   done
   if [ "${#still[@]}" -gt 0 ]; then
-    cat "$LOG/test-pigeonhole-plugins-retry.log" | tail -60
+    tail -60 "$LOG/test-pigeonhole-plugins-retry.log"
     annotate error "Pigeonhole plugin-tests mislukt" "Ook bij herhaling: ${still[*]}"
     exit 1
   fi

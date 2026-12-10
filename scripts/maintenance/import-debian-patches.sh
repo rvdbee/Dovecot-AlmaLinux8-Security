@@ -37,7 +37,7 @@ while read -r p; do
   if ! active "$SRC/series" | grep -qx "${p#debian/}"; then echo "  $p"; gone=$((gone+1)); fi
 done < <(active "$P/series")
 
-( cd "$P" && find debian directadmin tests -type f -name '*.patch' | LC_ALL=C sort | xargs sha256sum \
+( cd "$P" && find debian directadmin tests upstream -type f -name '*.patch' | LC_ALL=C sort | xargs sha256sum \
   && sha256sum debian/series.debian ) > "$P/SHA256SUMS.new"
 mv "$P/SHA256SUMS.new" "$P/SHA256SUMS"
 

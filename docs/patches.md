@@ -171,6 +171,7 @@ Volgorde = volgorde van toepassing (`patches/series`), met `patch -p1 --fuzz=0`.
 | 163 | `debian/0001-login-common-Fix-crash-when-XCLIENT-FORWARD-base64-c.patch` | CVE-2026-42395 | beveiliging | [core:0a1adbe37e](https://github.com/dovecot/core/commit/0a1adbe37e03e859681bab6186494600b1c708ac) | 83% |
 | 164 | `debian/0002-login-common-Avoid-array_front-panic-on-empty-forwar.patch` | CVE-2026-42395 | beveiliging | [core:991780f2a9](https://github.com/dovecot/core/commit/991780f2a9d567f9c2f4b136d96b0b35e1d8e9e1) | 67% |
 | 165 | `directadmin/dovecot-log-pid.patch` | - | DirectAdmin | - | - |
+| 166 | `upstream/core-58b051c84-istream-binary-converter-heap-use-after-free.patch` | - | upstream-fix zonder CVE | [core:58b051c840](https://github.com/dovecot/core/commit/58b051c840a2863a729b96ea772f29ac1198eedf) | 100% |
 
 ## Bewust niet toegepast
 

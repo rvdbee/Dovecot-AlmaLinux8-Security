@@ -1,0 +1,104 @@
+From 58b051c840a2863a729b96ea772f29ac1198eedf Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Fri, 22 May 2026 17:43:02 +0000
+Subject: [PATCH] lib-mail: istream-binary-converter - Fix heap-use-after-free
+ on bodyless MIME part
+
+When end-of-headers fires as block.size==0 with hdr_buf still live (a
+MIME part declaring Content-Transfer-Encoding: binary before any
+Content-Type, followed directly by a boundary without an intervening
+blank line), stream_add_data() was called with the buffer's own
+storage as source while bstream->hdr_buf still pointed at it. The
+self-append could trigger a realloc grow, freeing the source mid-copy.
+
+Detach hdr_buf before the flush, matching the pattern already used in
+stream_finish_convert_decision().
+---
+ src/lib-mail/istream-binary-converter.c      | 12 ++++--
+ src/lib-mail/test-istream-binary-converter.c | 42 ++++++++++++++++++++
+ 2 files changed, 50 insertions(+), 4 deletions(-)
+
+diff --git a/src/lib-mail/istream-binary-converter.c b/src/lib-mail/istream-binary-converter.c
+index 856b8547387c70b76d660d6be83ad5c29a4df770..c9597db41ee57cdefabf5ba24378ad168cc8a4b5 100644
+--- a/src/lib-mail/istream-binary-converter.c
++++ b/src/lib-mail/istream-binary-converter.c
+@@ -250,11 +250,15 @@ static ssize_t i_stream_binary_converter_read(struct istream_private *stream)
+ 	} else if (block.size == 0) {
+ 		/* end of header */
+ 		if (bstream->hdr_buf != NULL) {
+-			/* message has no body */
++			/* message has no body. Detach hdr_buf before calling
++			   stream_add_data(), otherwise it self-aliases the
++			   buffer's own storage and a realloc-grow would
++			   invalidate the source pointer mid-copy. */
++			buffer_t *buf = bstream->hdr_buf;
++			bstream->hdr_buf = NULL;
+ 			bstream->convert_part = NULL;
+-			stream_add_data(bstream, bstream->hdr_buf->data,
+-					bstream->hdr_buf->used);
+-			buffer_free(&bstream->hdr_buf);
++			stream_add_data(bstream, buf->data, buf->used);
++			buffer_free(&buf);
+ 		}
+ 		bstream->content_type_seen = FALSE;
+ 	} else if (block.part == bstream->convert_part) {
+diff --git a/src/lib-mail/test-istream-binary-converter.c b/src/lib-mail/test-istream-binary-converter.c
+index da0f4ac85f40d6891591980f5a489b18ebfd9d83..29c71aed8f4beb2ce9a155f809f8d99479cefd68 100644
+--- a/src/lib-mail/test-istream-binary-converter.c
++++ b/src/lib-mail/test-istream-binary-converter.c
+@@ -153,6 +153,47 @@ static void test_istream_binary_converter_root_nonbinary(void)
+ 	test_end();
+ }
+ 
++static void test_istream_binary_converter_bodyless_part(void)
++{
++	/* Bodyless MIME part with Content-Transfer-Encoding: binary and
++	   no Content-Type: boundary follows headers without a blank line,
++	   so end-of-headers fires as block.size == 0 with hdr_buf still
++	   live. Triggered a heap-use-after-free when flushing the buffer
++	   into stream_add_data() self-aliased on realloc grow. The padding
++	   is needed to force a buffer realloc on the self-append. */
++	static const char input[] =
++		"Content-Type: multipart/mixed; boundary=\"b\"\r\n"
++		"\r\n"
++		"\r\n--b\r\n"
++		"Content-Transfer-Encoding: binary\r\n"
++		"X-Padding: "
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
++		"\r\n"
++		"--b--\r\n";
++	struct istream *datainput, *input_stream;
++	const unsigned char *data;
++	size_t size;
++	int ret;
++
++	test_begin("istream binary converter body-less MIME part flush");
++	datainput = test_istream_create_data(input, sizeof(input)-1);
++	input_stream = i_stream_create_binary_converter(datainput);
++
++	while ((ret = i_stream_read_more(input_stream, &data, &size)) > 0)
++		i_stream_skip(input_stream, size);
++	test_assert(ret == -1);
++
++	i_stream_unref(&input_stream);
++	i_stream_unref(&datainput);
++	test_end();
++}
++
+ static int test_input_file(const char *path)
+ {
+ 	struct istream *file_input, *input, *input2;
+@@ -206,6 +247,7 @@ int main(int argc, char *argv[])
+ 		test_istream_binary_converter_mime,
+ 		test_istream_binary_converter_root,
+ 		test_istream_binary_converter_root_nonbinary,
++		test_istream_binary_converter_bodyless_part,
+ 		NULL
+ 	};
+ 	if (argc > 1)

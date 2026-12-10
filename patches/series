@@ -207,3 +207,12 @@ directadmin/dovecot-log-pid.patch
 # niet meer in Dovecot 2.4; hoort bij DirectAdmins losse maildirlock-tool) en
 # dovecot-2.4.2-min-lua-version.patch (alleen voor 2.4.2+; Lua staat uit:
 # --with-lua=no). Zie patches/excluded.txt.
+
+# --- Upstream-fixes zonder CVE en zonder Debian-backport ---------------------
+# Officiële commits uit github.com/dovecot/core, letterlijk overgenomen
+# (git format-patch); de herkomst wordt in elke CI-run tegen de upstream-
+# repository gecontroleerd. Beoordeling: docs/resterende-risicos.md §2.
+# 58b051c84 (2.4.5): heap-use-after-free in istream-binary-converter bij een
+# MIME-deel zonder body (IMAP APPEND met BINARY-literal, na inloggen).
+# Bevat de upstream-unittest; die draait mee in 'make check'.
+upstream/core-58b051c84-istream-binary-converter-heap-use-after-free.patch

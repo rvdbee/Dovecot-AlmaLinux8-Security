@@ -77,7 +77,26 @@ record `current-version.directadmin.com`, pakket van
 handtekeningen**; integriteit berust op TLS. De gebruikte bestanden en hun
 checksums staan in `directadmin/custombuild-1.717/` (zie `HERKOMST.md`).
 
-## 4. Optionele controle tegen DA01 (door u uit te voeren, alleen-lezen)
+## 4. Upstream-commits buiten Debian
+
+`patches/upstream/` bevat officiële commits uit github.com/dovecot/core die
+Debian niet heeft overgenomen (zie `docs/resterende-risicos.md` §2). Ze zijn
+met `git format-patch --full-index` letterlijk overgenomen. De job *Herkomst
+van de patches bewijzen* haalt elke commit opnieuw op bij upstream en eist dat
+de diff, inclusief de volledige blob-id's, identiek is. De blob-id's vóór de
+wijziging zijn gelijk aan die van de bestanden in 2.4.1
+(`git hash-object`), dus de fix is geschreven voor exact dezelfde code.
+
+| Patch | Upstream-commit |
+|---|---|
+| `core-58b051c84-istream-binary-converter-heap-use-after-free.patch` | [`58b051c840a2863a729b96ea772f29ac1198eedf`](https://github.com/dovecot/core/commit/58b051c840a2863a729b96ea772f29ac1198eedf) |
+
+`patches/tests/` bevat upstream-fixes die alleen de testsuite raken (geen
+productcode, niet geïnstalleerd), zoals Pigeonhole-commit
+[`83f35e9c`](https://github.com/dovecot/pigeonhole/commit/83f35e9c196f9ea1622802a5c6a7be053801cf69):
+de plugin-test van 2.4.1 gebruikte nog een oude instellingsnaam.
+
+## 5. Optionele controle tegen DA01 (door u uit te voeren, alleen-lezen)
 
 Er is geen verbinding met DA01. Wilt u bevestigen dat de bronnen op DA01
 gelijk zijn aan wat hier gebruikt wordt, voer dan zelf (alleen-lezen) uit en
