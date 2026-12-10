@@ -15,8 +15,10 @@ export DEBIAN_FRONTEND=noninteractive
 # Alleen bronnen uit het officiële archief; HTTP is hier gebruikelijk voor apt
 # omdat de integriteit via de ondertekende InRelease-bestanden loopt.
 # debian:trixie levert de archiefsleutels als .pgp (oudere images: .gpg)
-ARCHIVE_KEYRING="$(ls /usr/share/keyrings/debian-archive-keyring.pgp /usr/share/keyrings/debian-archive-keyring.gpg 2>/dev/null | head -1)"
-[ -n "$ARCHIVE_KEYRING" ] || { echo "debian-archive-keyring ontbreekt"; exit 1; }
+# Gebruik exact dezelfde waarde als de basisbronnen van het image (apt weigert
+# afwijkende Signed-By-waarden voor dezelfde bron).
+ARCHIVE_KEYRING="$(awk '/^Signed-By:/{print $2; exit}' /etc/apt/sources.list.d/debian.sources)"
+[ -f "$ARCHIVE_KEYRING" ] || { echo "debian-archive-keyring ontbreekt"; exit 1; }
 cat >/etc/apt/sources.list.d/deb-src.sources <<SRC
 Types: deb-src
 URIs: http://deb.debian.org/debian
