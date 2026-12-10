@@ -8,6 +8,8 @@ libtool
 gettext-devel
 pkgconf-pkg-config
 patch
+perl-interpreter
+perl-version
 diffutils
 file
 findutils

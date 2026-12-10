@@ -1,0 +1,1150 @@
+[
+ {
+  "patch": "debian/0001-lda-Fix-using-USER-environment-if-d-hasn-t-been-spec.patch",
+  "onderwerp": "lda: Fix using USER environment if -d hasn't been specified",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:0d490d6453b4779bc711f1b998e6d09ae2aab8a8",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lda-Default-mail_home-HOME-environment-if-not-using-.patch",
+  "onderwerp": "lda: Default mail_home=$HOME environment if not using userdb lookup",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:42864e4182c7bfe2931fdf888f3cb4ba77953dee",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/bug1104549-gssapi-regression.patch",
+  "onderwerp": "",
+  "auteur": "",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/bug1106784_Fix-LDAP-SASL-auth-support.patch",
+  "onderwerp": "Fix LDAP SASL auth support",
+  "auteur": "Jakob Haufe <sur5r@sur5r.net>",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/auth__Use_AUTH_CACHE_KEY_USER_instead_of_per-database.patch",
+  "onderwerp": "auth: Use AUTH_CACHE_KEY_USER instead of per-database constants",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:a70ce7d3e2f983979e971414c5892c4e30197231",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/auth__Terminate_properly_auth_oauth2_post_setting_defines.patch",
+  "onderwerp": "auth: Terminate properly auth_oauth2_post_setting_defines list",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:e546239af593dfd0722bea9ff169b60006e219f9",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/lib-sieve_sieve-script_c_sieve_script_create_common_Correctly_handle_errors.patch",
+  "onderwerp": "lib-sieve/sieve-script.c: sieve_script_create_common: Correctly handle",
+  "auteur": "Alexander Gerasiov <a@gerasiov",
+  "upstream_commit": "pigeonhole:2b9a4e85bc4547fcff84398b2bda00d0ced09fae",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/bug1121000_dovecot-ldap_Crash_if_iterate_filter_is_set_but_iterate_fields_is_not_set.patch",
+  "onderwerp": "auth: ldap - Fix crash if users are iterated, but userdb_ldap_iterate_",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:576a2f52bff4c13971d9e6d1172857a4f18ddd14",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-trash-Use-mailbox-event-in-trash_try_mailbox-for-set.patch",
+  "onderwerp": "trash: Use mailbox event in trash_try_mailbox() for settings",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:06af53902479572fc96f04b4372fdabb9d01996b",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/acl-Fix-crash-when-group-ACLs-are-used-but-user-s-ac.patch",
+  "onderwerp": "acl: Fix crash when group ACLs are used, but user's acl_groups is empt",
+  "auteur": "Marco Bettini <marco.bettini@o",
+  "upstream_commit": "core:003bf9a6959714e0f696f0015c8c712e89962b9b",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/CVE-2025-59028.patch",
+  "onderwerp": "auth: Don't disconnect auth client when invalid base64 SASL input is r",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:56df8acb5f21abaa039f91f1b0839a75719231de",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2025-59031.patch",
+  "onderwerp": "fts: Remove decode2text.sh",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:36a95e7fa6b913db6c03a15862628b06be66eb3e",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2025-59032.patch",
+  "onderwerp": "managesieve-login: Fix crash when command didn't finish on the first c",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:efb68fac3a9d2d04d38c4ab14dd570cf0c23923c",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-1.patch",
+  "onderwerp": "auth: Make struct settings_get_params params const",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:e2d8ef1ee04662e391e06ae76da1e7216c3a1fd3",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-2.patch",
+  "onderwerp": "auth: passdb/userdb ldap - Fix escaping ldap filter, base and bind_use",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:6a8f2daf15727a36488252efc184dacaa7652cd2",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-3.patch",
+  "onderwerp": "lib-settings: settings_get_params() - Fix using provided escape_func",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:34fbd3956db7f0ab1aefccb7750b4ec984681fa8",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-4.patch",
+  "onderwerp": "auth: test-auth - Run Lua unit tests even when building Lua as plugin",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:0e1f5abbbb27d7f8a485cd1c6a5673be995025a4",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-5.patch",
+  "onderwerp": "auth: Rewrite ldap_escape() with a unit test",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:74a6f1612e7732026e69e8d8489291842df68589",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-6.patch",
+  "onderwerp": "auth: passdb sql - Fix escaping for set_credentials()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:25c34e50848155786d9a00eef6c310502f94e70f",
+  "gelijkheid_pct": 90
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-7.patch",
+  "onderwerp": "auth: userdb sql - Fix escaping for user iteration",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:4049b0a8d5b6ca5c2cbcaadb9b5e81c3cce25044",
+  "gelijkheid_pct": 91
+ },
+ {
+  "patch": "debian/CVE-2026-24031-27860-8.patch",
+  "onderwerp": "lib-var-expand: Add \"safe\" filter to prevent escaping output",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/CVE-2026-27855-1.patch",
+  "onderwerp": "auth: cache - Use translated username in auth_cache_remove()",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:417299113b88f7b116d8597d347db1ed1b1b4688",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27855-2.patch",
+  "onderwerp": "auth: Move passdb event lifecycle handling to auth_request_passdb_even",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:5d2384a57f2389ff4b76dee69264fdc88617e5c7",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27855-3.patch",
+  "onderwerp": "auth: Initialize set_credentials event properly",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:d9141e295eb414ce4b1e20973f91c79567f69cc8",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27855-4.patch",
+  "onderwerp": "auth: passdb-sql - Require update_query to be set when used",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:8d87c0d3a0d1d7c9581dc97015d76b4ef90f7319",
+  "gelijkheid_pct": 86
+ },
+ {
+  "patch": "debian/CVE-2026-27856-1.patch",
+  "onderwerp": "doveadm: client-connection - Use timing safe credential check",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:1864d4890499bc2b29fa1b62fe04073dd2bf0c57",
+  "gelijkheid_pct": 90
+ },
+ {
+  "patch": "debian/CVE-2026-27856-2.patch",
+  "onderwerp": "doveadm: Use datastack for temporary b64 value",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:b3fb5b342ad04dba1239a043206beda2bf14be9d",
+  "gelijkheid_pct": 93
+ },
+ {
+  "patch": "debian/CVE-2026-27856-3.patch",
+  "onderwerp": "doveadm: client-connection - Get API key from per-connection settings",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:8a0cde2a22d872853166f2d383b350aa4ca4974a",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/CVE-2026-27857-1.patch",
+  "onderwerp": "plugins: imap-filter-sieve: imap-filter-sieve - Adjust to imap_parser_",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:5701db04455ee4d8e927d0b225634780a9b656b4",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/CVE-2026-27857-2.patch",
+  "onderwerp": "lib-imap, global: Add params parameter to imap_parser_create()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:825bc297f87b856992aa14beac596ec838248210",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27857-3.patch",
+  "onderwerp": "lib-imap: Add imap_parser_params.list_count_limit",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:d0f67b52914565a35f3817335ab9633cb291513c",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27857-4.patch",
+  "onderwerp": "imap-login: Limit the number of open IMAP parser lists",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:af1fb4da5c1c5c458dc1d54dee3aefde6d3aa835",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27857-5.patch",
+  "onderwerp": "global: Use const for struct imap_parser_params params",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:3435e0d44c131eb1046a84fd83798f1e101b725e",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27858.patch",
+  "onderwerp": "managesieve-login: Verify AUTHENTICATE initial response size isn't too",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:54f645225a8a7911d7e16e9d50f170d217b0be95",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/CVE-2026-27859.patch",
+  "onderwerp": "lib-mail: Limit the number of RFC2231 parameters that can be parsed",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:6dcf39ca18993f3e84b93b5ea13048bded00f981",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-27851.patch",
+  "onderwerp": "lib-var-expand: Reset safe state when transfer is unset",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:d75c04e8ccbeb70d66d05938665fe145175ac1b5",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/CVE-2026-40016.patch",
+  "onderwerp": "lib-sieve: Enforce CPU time limit within :contains and :matches matche",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:5b0ed9d1034c023d3daf218b6b8656f0cdd383dc",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/CVE-2026-33603.patch",
+  "onderwerp": "login-common: Only accept base64 in sasl",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:c1c53885bda550632b944dd305013cd010e0e058",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-40020-1.patch",
+  "onderwerp": "acl: Add acl_id_is_valid()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:b7daa4104ff064c1fb549540cc9d96c2d9e2509c",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/CVE-2026-40020-2.patch",
+  "onderwerp": "imap-acl: Fail if ACL identifier is invalid",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:20b48c3db5fed7ccaa8e0a4c10ca54f6dc36a63d",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-40020-3.patch",
+  "onderwerp": "acl: Assert-crash if ACL identifier is invalid before writing it",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:1cf6ad1a119e5dace816e401e73ba6cc11d1472e",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/CVE-2026-42006.patch",
+  "onderwerp": "lib-imap: Fix imap_parser_params.list_count_limit to actually work",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:da1438c76b797f055d4ad7f0eaa17e5e29ca31ee",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/lib-mail-istream-header-filter-Fix-potential-assert-.patch",
+  "onderwerp": "lib-mail: istream-header-filter - Fix potential assert-crash",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:3ff6022baa757583faf579251fc4033f373d4244",
+  "gelijkheid_pct": 92
+ },
+ {
+  "patch": "debian/0001-imap-Restrict-COMPRESS-to-DEFLATE-only.patch",
+  "onderwerp": "imap: Restrict COMPRESS to DEFLATE only",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:65293cc0a6bc74f730b9ff036ec1e6456e671f88",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-doveadm-compress-connect-Don-t-hang-when-server-reje.patch",
+  "onderwerp": "doveadm: compress-connect - Don't hang when server rejects COMPRESS",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:e58c15ba1486a055462f7a2853a4b6a954e0eafa",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-doveadm-compress-Delay-failing-if-used-COMPRESS-algo.patch",
+  "onderwerp": "doveadm compress: Delay failing if used COMPRESS algorithm is not supp",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:b020b257c45d48c623db54909df4d3ae9b0975a1",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-storage-Allow-NULL-path-in-mailbox_list_mkdir_ro.patch",
+  "onderwerp": "lib-storage: Allow NULL path in mailbox_list_mkdir_root()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:8d52bc7d037cda5f27fe996511a5367752095812",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lib-storage-Simplify-mailbox_mkdir-using-mailbox_lis.patch",
+  "onderwerp": "lib-storage: Simplify mailbox_mkdir() using mailbox_list_mkdir_root(NU",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:0ea42d6620746132c10f7a6ce4262dbbccf12751",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sieve-sieve-storage-Add-is_personal-bit.patch",
+  "onderwerp": "lib-sieve: sieve-storage - Add is_personal bit",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "pigeonhole:d82c2e624e4a9c364a6fa58fad0938ae5578660c",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sieve-sieve-storage-Fix-panic-caused-by-flawed-d.patch",
+  "onderwerp": "lib-sieve: sieve-storage - Fix panic caused by flawed detection of per",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "pigeonhole:4d0cbfe6260d567ebc34a747c29bb4e140124d93",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sieve-Add-per-user-sieve-rusage-file-for-cumulat.patch",
+  "onderwerp": "lib-sieve: Add per-user sieve-rusage file for cumulative CPU tracking",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:d6ba245e6ea6b062cd29f90cd4400e1865c711bc",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lib-sieve-Drop-binary-header-resource-usage-tracking.patch",
+  "onderwerp": "lib-sieve: Drop binary-header resource usage tracking",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:a6e8a540d5dfbd74c8397861a4df0224c857c83f",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-lib-sieve-Rename-on-disk-header-rusage-fields-to-unu.patch",
+  "onderwerp": "lib-sieve: Rename on-disk header rusage fields to unused_*",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:62c759f78aa305c7aac7ea4733ea3c21a4059865",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-lib-sieve-Switch-sieve_max_cpu_time-enforcement-to-t.patch",
+  "onderwerp": "lib-sieve: Switch sieve_max_cpu_time enforcement to time-decayed re-en",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:d40ae7f5f55262bf8d210400da8a48523eb87ceb",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0005-lib-sieve-file-storage-Remove-orphan-compiled-binari.patch",
+  "onderwerp": "lib-sieve: file storage: Remove orphan compiled binaries on delete and",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:9b53f677825589c0334365aa0d165abf90175648",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0006-lib-sieve-Log-a-warning-when-cumulative-CPU-exceeds-.patch",
+  "onderwerp": "lib-sieve: Log a warning when cumulative CPU exceeds the limit",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:3f62d49c50f182e467972ccecdd340ec178f8dba",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0007-lib-sieve-Log-an-info-line-when-opening-a-CPU-disabl.patch",
+  "onderwerp": "lib-sieve: Log an info line when opening a CPU-disabled script",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:64b37c84373690d65e28fb5f45453612c260e4c8",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0008-lib-sieve-Reduce-CPU-limit-check-interval-in-contain.patch",
+  "onderwerp": "lib-sieve: Reduce CPU limit check interval in :contains and :matches m",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "pigeonhole:f65a341b027442d4448da039b8c623dcb69c37aa",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-imap-login-Add-comments-to-internal-ID-command-param.patch",
+  "onderwerp": "imap-login: Add comments to internal ID command parameter handling",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:277e5c880a7f6a7741e717036570812910fff7b7",
+  "gelijkheid_pct": 90
+ },
+ {
+  "patch": "debian/0001-imap-login-Fix-excessive-memory-growth-with-pre-logi.patch",
+  "onderwerp": "imap-login: Fix excessive memory growth with pre-login ID command",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:78518c10c7aa1236c1ed1ebb2d558ce24e6bc122",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-lda-mail-deliver-Autocreate-delivery-mailbox-via.patch",
+  "onderwerp": "lib-lda: mail-deliver - Autocreate delivery mailbox via explicit mailb",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:7f2fbf017c479af0363aa35b2cd2dca4b92e16d2",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0002-lib-storage-Remove-MAILBOX_FLAG_AUTO_CREATE-and-MAIL.patch",
+  "onderwerp": "lib-storage: Remove MAILBOX_FLAG_AUTO_CREATE and MAILBOX_FLAG_AUTO_SUB",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:fbf82497a2a7423825c5b6066559b8870ec9fa2a",
+  "gelijkheid_pct": 78
+ },
+ {
+  "patch": "debian/0001-lib-sieve-actions-Split-mailbox-creation-into-sieve_.patch",
+  "onderwerp": "lib-sieve: actions - Split mailbox creation into sieve_act_store_creat",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:f0dfa83a01194126d9a7688bcf30e730d5873b63",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lib-sieve-actions-Create-fileinto-mailbox-without-th.patch",
+  "onderwerp": "lib-sieve: actions - Create fileinto mailbox without the autocreate fl",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:c211355da2ecdd2d858204468b12bd5667a44e30",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-i_close_fd-Document-that-it-preserves-errno.patch",
+  "onderwerp": "lib: i_close_fd*() - Document that it preserves errno",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:3b3e091effb83e0810ca55123bb5ebbe8ccbd7f5",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/0002-lib-path-util-Add-t_openat_safe-for-jailed-openat-re.patch",
+  "onderwerp": "lib: path-util - Add t_openat_safe() for jailed openat() resolution",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:70473a5e603863f7e862e939f4e5daea54cd4e45",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-lib-Add-t_openat_safe_dir.patch",
+  "onderwerp": "lib: Add t_openat_safe_dir()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:2af14ac44f31978b0fdea83b46c9154a3773f838",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-acl-dovecot-acl-list-is-never-supposed-to-be-a-symli.patch",
+  "onderwerp": "acl: dovecot-acl-list is never supposed to be a symlink - use O_NOFOLL",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:9e0abbe2ee3bd93a3f8d6cdfdc11f16b6fe4a49d",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/0005-lib-Add-comments-about-memory-allocations-and-string.patch",
+  "onderwerp": "lib: Add comments about memory allocations and string functions preser",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:84b3bb795768cd76d2af9bc5fc749bc87192da68",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/0001-lib-sieve-storage-file-Refuse-symlinks-escaping-pers.patch",
+  "onderwerp": "lib-sieve: storage: file - Refuse symlinks escaping personal storage d",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:11599c24512eca1605f05c07f6d4ed967f5859e7",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lib-sieve-storage-file-Validate-script-stat-path-thr.patch",
+  "onderwerp": "lib-sieve: storage: file - Validate script stat path through dir_fd",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:34edf6f49441be91b389050ac38943e17c12c2c8",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-lib-compression-test-Add-zero-len-frame-test-for-all.patch",
+  "onderwerp": "lib-compression: test - Add zero-len frame test for all handlers",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:d0559b33adf1470547b6ee6ea7a82903296c5f69",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-lib-compression-istream-zstd-Guard-against-no-progre.patch",
+  "onderwerp": "lib-compression: istream-zstd - Guard against no-progress loop in read",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:1567b9f98db64d9a90c24925f19b48cfd59a0f1b",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-compression-istream-lz4-Ensure-uncompressed-chun.patch",
+  "onderwerp": "lib-compression: istream-lz4 - Ensure uncompressed chunk size is not 0",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:86aba25a1159f7ff11480feec287647be78054d1",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-compression-istream-lz4-Try-again-if-no-data-was.patch",
+  "onderwerp": "lib-compression: istream-lz4 - Try again if no data was decompressed",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:f269b3d3051044aec31cef888fcf4c9ddd21c227",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-compression-Don-t-calculate-crc32-if-using-zlib-.patch",
+  "onderwerp": "lib-compression: Don't calculate crc32 if using zlib in deflate mode",
+  "auteur": "Michael M Slusarz <michael.slu",
+  "upstream_commit": "core:cac140a9e4e12485bde4348b8a8c94a7a96a6e5e",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-compression-istream-zlib-Use-container_of-macro.patch",
+  "onderwerp": "lib-compression: istream-zlib - Use container_of() macro",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "core:09df3b5b8b970439ab6b1b617b344a21cb2c07fe",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/0001-global-Fix-spelling.patch",
+  "onderwerp": "",
+  "auteur": "",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/0001-lib-compression-wrap-_read-in-for-loop-reindent-only.patch",
+  "onderwerp": "lib-compression: wrap *_read() in for(;;) loop (reindent only)",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:e9eb23933949f8cbdd13282071169dc89876c139",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0002-lib-compression-Iterate-instead-of-recursing-on-zero.patch",
+  "onderwerp": "lib-compression: Iterate instead of recursing on zero-output decompres",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:f740e63144970ee36d3ca6d38e52b81d405c6f67",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sql-sql-api-Implement-async-calls-for-drivers-th.patch",
+  "onderwerp": "lib-sql: sql-api - Implement async calls for drivers that can't",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:a78c015eae67a891a0c14b5434dd1f99838ae4cc",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sql-Add-sql_result_new_error-helper.patch",
+  "onderwerp": "lib-sql: Add sql_result_new_error() helper",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:7aa8c147eb15009b56c85a00c33c2c0b972c1398",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/0002-lib-sql-Extract-sql_query_callback_delayed-helper.patch",
+  "onderwerp": "lib-sql: Extract sql_query_callback_delayed() helper",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:4190313f6c4945377341017abc50e5239464627c",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0003-lib-sql-Add-sql_commit_schedule_delayed-helper.patch",
+  "onderwerp": "lib-sql: Add sql_commit_schedule_delayed() helper",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:710765b420277a6abd7ce9276f7520dcbdf91567",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-lib-var-expand-Change-escape-func-signature-to-retur.patch",
+  "onderwerp": "lib-var-expand: Change escape func signature to return int with error_",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:cf4543ce91058e81daf02b5c3cf8984cc98785b3",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/0001-lib-sql-driver-sqlite-Use-sqlite3_snprintf-to-quote-.patch",
+  "onderwerp": "lib-sql: driver-sqlite - Use sqlite3_snprintf() to quote values",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:ff926d0c9288f343d18a3c9ec20cf1e252d52286",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sql-Use-strchr-based-while-loop-to-fill-template.patch",
+  "onderwerp": "lib-sql: Use strchr() based while loop to fill template",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:98282f1a02d29d6fdd0b3db63ae398d0162fe7bd",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0005-lib-sql-Make-escape_string-return-int-with-error_r-f.patch",
+  "onderwerp": "lib-sql: Make escape_string return int with error_r, fail instead of u",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:c1a03b211f368d6463eaf9527da9058b0fdc44b5",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0006-auth-passdb_sql-connect-before-expanding-query-varia.patch",
+  "onderwerp": "auth: passdb_sql: connect before expanding query variables",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:ec4cbb78314dc46e77a2abab205969d80708d5f2",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0007-lib-sql-Run-sql-statement-queries-in-their-own-data-.patch",
+  "onderwerp": "lib-sql: Run sql statement queries in their own data stack frame",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:d3a4d4fc2d2c84403df6eea0da1c4b7bd1d887da",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-auth-db-oauth2-Reduce-nesting-in-token_in_scope-via-.patch",
+  "onderwerp": "auth: db-oauth2: Reduce nesting in token_in_scope via early return",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:4aa93054b6c9e4d0503e1cb78be36b389d2af98c",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-auth-db-oauth2-Fix-scope-check-to-require-all-config.patch",
+  "onderwerp": "auth: db-oauth2: Fix scope check to require all configured scopes",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:8518e3f62183b462bef645977b48af32e6701f6f",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-auth-db-oauth2-Add-oauth2_audience-setting-deprecate.patch",
+  "onderwerp": "auth: db-oauth2: Add oauth2_audience setting, deprecate aud-as-scope f",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:91b7a86a20f805301e8ea15715b246040c4d8cd9",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-mail-ostream-dot-Optimize-stream-writing.patch",
+  "onderwerp": "lib-mail: ostream-dot - Optimize stream writing",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:e94a6c3cb984f9d1e5fe51714ea5015205d79fd1",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-mail-o_stream_dot_sendv-Use-I_MIN.patch",
+  "onderwerp": "lib-mail: o_stream_dot_sendv() - Use I_MIN()",
+  "auteur": "Marco Bettini <marco.bettini@o",
+  "upstream_commit": "core:eeeba5dee9c3fab3be595178de6c1352677e8489",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/0002-lib-mail-o_stream_dot_sendv-Fix-boundary-off-by-one.patch",
+  "onderwerp": "lib-mail: o_stream_dot_sendv() - Fix boundary off by one",
+  "auteur": "Marco Bettini <marco.bettini@o",
+  "upstream_commit": "core:02dfc4c970d7b5b6093ec0551aae727ddc8c1453",
+  "gelijkheid_pct": 95
+ },
+ {
+  "patch": "debian/0003-lib-mail-o_stream_dot_sendv-Use-enumeration-to-defin.patch",
+  "onderwerp": "lib-mail: o_stream_dot_sendv() - Use enumeration to define the items t",
+  "auteur": "Marco Bettini <marco.bettini@o",
+  "upstream_commit": "core:1da3e4dc88388bb818bcb73610489249e2458353",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-test-Add-test_assert_memcmp.patch",
+  "onderwerp": "lib-test: Add test_assert_memcmp*()",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "core:4677492d038f5187363790b5a93bd5fccc989a98",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-test-Require-both-lengths-in-test_assert_memcmp.patch",
+  "onderwerp": "lib-test: Require both lengths in test_assert_memcmp()",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:8f04979a7e72d3b3e04f3a93bd8088f5e2332dd9",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-lib-mail-o_stream_dot_sendv-Do-not-send-unguarded-.-.patch",
+  "onderwerp": "lib-mail: o_stream_dot_sendv() - Do not send unguarded '.' after bare ",
+  "auteur": "Marco Bettini <marco.bettini@o",
+  "upstream_commit": "core:6e7860f07e11441d2a2e1c00f5f043d0a565b262",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-imap-imap-match-Fix-excessive-CPU-usage-caused-b.patch",
+  "onderwerp": "lib-imap: imap-match - Fix excessive CPU usage caused by backtracking",
+  "auteur": "Noah Meyerhans <noahm@debian.o",
+  "upstream_commit": "core:2684624bb68ebbd440dab4d64d0b8be9ef5ea5aa",
+  "gelijkheid_pct": 48
+ },
+ {
+  "patch": "debian/0001-lib-mail-Reset-charset-translation-buffer-between-MI.patch",
+  "onderwerp": "lib-mail: Reset charset translation buffer between MIME parts",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:035fbfa155288ac037965e0e4700eb198ccbf39a",
+  "gelijkheid_pct": 98
+ },
+ {
+  "patch": "debian/0002-imap-Stream-BODYSTRUCTURE-to-client-without-ostream-.patch",
+  "onderwerp": "imap: Stream BODYSTRUCTURE to client without ostream memory duplicatio",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:4380d7c5293760c0473566a227c63f3f91304f90",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/0003-imap-Stream-ENVELOPE-to-client-without-ostream-memor.patch",
+  "onderwerp": "imap: Stream ENVELOPE to client without ostream memory duplication",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:8f0089e5a811d7ee46eff17e2a46de7e004a74f4",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/0004-lib-mail-message-parser-from-parts-Enforce-50-MB-all.patch",
+  "onderwerp": "lib-mail: message-parser-from-parts: Enforce 50 MB all-headers-max-siz",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:ec0294808ea6443690044132c5f309ed0272cc06",
+  "gelijkheid_pct": 91
+ },
+ {
+  "patch": "debian/0005-lib-mail-Add-count-field-to-struct-message_address_l.patch",
+  "onderwerp": "lib-mail: Add count field to struct message_address_list",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:977de721d6fcac09ab254958253856abcc0393c1",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/0006-lib-storage-mbox-Explicitly-disable-the-header-block.patch",
+  "onderwerp": "lib-storage/mbox: Explicitly disable the header block size limit",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:f27b7ae04f88f662c5f2bdd256ee9bef86d4c937",
+  "gelijkheid_pct": 80
+ },
+ {
+  "patch": "debian/0007-lib-mail-istream-header-filter-Use-container_of-for-.patch",
+  "onderwerp": "lib-mail: istream-header-filter - Use container_of() for struct casts",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:00daee1af18d929b3fcd14aa52840e38fe929711",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/0008-lib-mail-Make-istream-header-filter-s-per-header-siz.patch",
+  "onderwerp": "lib-mail: Make istream-header-filter's per-header size limit configura",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:41c4a77d2830a70616273962c720b7e2a9041efa",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0009-lib-storage-Cap-per-header-size-in-index_mail_get_he.patch",
+  "onderwerp": "lib-storage: Cap per-header size in index_mail_get_header_stream()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:a81dd72a884a4f3e6b2859e9dd4fbada8c3900fe",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/0010-lib-mail-Clamp-hdr-value-cumulatively-against-header.patch",
+  "onderwerp": "lib-mail: Clamp hdr->value cumulatively against header_block_max_size",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:84e6d207c83e9c1ed1d533d591475d9da2d6b55b",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/0011-lib-mail-Introduce-struct-message_part_data_limits-a.patch",
+  "onderwerp": "lib-mail: Introduce struct message_part_data_limits and thread it thro",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:4b7e869b4b8fb70e0c32e4106aebc31a07b9f75b",
+  "gelijkheid_pct": 98
+ },
+ {
+  "patch": "debian/0012-lib-mail-Limit-total-address-count-per-message-to-10.patch",
+  "onderwerp": "lib-mail: Limit total address count per message to 100 000",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:c853685f820157046136bd027861cb2a21c13fbc",
+  "gelijkheid_pct": 92
+ },
+ {
+  "patch": "debian/0013-lib-mail-Limit-total-Content-Language-tag-count-per-.patch",
+  "onderwerp": "lib-mail: Limit total Content-Language tag count per message to 100 00",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:32010a7067a7970d302981c888f1e10904184499",
+  "gelijkheid_pct": 95
+ },
+ {
+  "patch": "debian/0014-lib-mail-Limit-total-MIME-parameter-count-per-messag.patch",
+  "onderwerp": "lib-mail: Limit total MIME parameter count per message to 200 000",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:1fa4c5a3fe21ca1994e54022050d23e260416c3c",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0001-lib-storage-thread-Avoid-excessive-data-stack-growth.patch",
+  "onderwerp": "lib-storage: thread - Avoid excessive data stack growth with many Refe",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:113eac6cbbae1bf292e7dd1826eede3f929fe6c9",
+  "gelijkheid_pct": 95
+ },
+ {
+  "patch": "debian/0002-lib-storage-thread-Limit-References-header-msgid-cou.patch",
+  "onderwerp": "lib-storage: thread - Limit References: header msgid count to prevent ",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:ad92d716328c646e4dcd4dd2aaa14bc3e422eb8d",
+  "gelijkheid_pct": 88
+ },
+ {
+  "patch": "debian/0003-lib-storage-thread-Limit-ancestor-chain-traversal-de.patch",
+  "onderwerp": "lib-storage: thread - Limit ancestor chain traversal depth to prevent ",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:f4e7474bdb5e7557ea3d985f9f27ef8d7f91ad68",
+  "gelijkheid_pct": 97
+ },
+ {
+  "patch": "debian/0001-lib-sieve-sieve-binary-code-Fix-single-byte-oob-stac.patch",
+  "onderwerp": "lib-sieve: sieve-binary-code - Fix single byte oob stack buffer write ",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "pigeonhole:ebbf9fe427aa4f3c543abd4ef80564ff173856bc",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-managesieve-managesieve-parser-Fix-handling-of-l.patch",
+  "onderwerp": "lib-managesieve: managesieve-parser - Fix handling of lone CR characte",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "pigeonhole:14c28ca9c4aab11b1074c629bb744c4741434148",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-managesieve-login-client_skip_line-Discard-data-when.patch",
+  "onderwerp": "managesieve-login: client_skip_line() - Discard data when newline is n",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "pigeonhole:77bf1049ab8652b125e02ed00a15e1dd2e1feb98",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-imap-hibernate-Fix-out-of-bounds-read-when-parsing-D.patch",
+  "onderwerp": "imap-hibernate: Fix out-of-bounds read when parsing DONE command tag",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:caeee3d1d2b725963555fe63ea8200292cad1058",
+  "gelijkheid_pct": 86
+ },
+ {
+  "patch": "debian/0002-imap-hibernate-Use-imap-parser-API-for-parsing-DONE-.patch",
+  "onderwerp": "imap-hibernate: Use imap-parser API for parsing DONE command",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:09f7a34a6a9888d1325524ff8095d0a7793c075f",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0001-lib-Add-XXH64-hash-implementation.patch",
+  "onderwerp": "lib: Add XXH64 hash implementation",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:d3e1c7fb5845f68d84aa04d941b8116048b06195",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0001-lib-xxh64-fix-byte-ordering-bug-on-big-endian-system.patch",
+  "onderwerp": "lib: xxh64: fix byte ordering bug on big-endian systems",
+  "auteur": "Noah Meyerhans <noahm@debian.o",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/0002-lib-Replace-str_hash-strcase_hash-with-xxh64.patch",
+  "onderwerp": "lib: Replace str_hash/strcase_hash with xxh64",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:15689cf2cd9f078cb52187568fe7086ecf0a00b2",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0003-lib-Add-str_stable_hash.patch",
+  "onderwerp": "lib: Add str_stable_hash()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:a028002fcf7d3571e043206229950fed5245b4fe",
+  "gelijkheid_pct": 86
+ },
+ {
+  "patch": "debian/0004-lib-Key-str_hash-strcase_hash-with-a-random-seed-to-.patch",
+  "onderwerp": "lib: Key str_hash/strcase_hash with a random seed to prevent HashDoS",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:886c06d1c46eb162af29c3d4653df91c4da3ee8d",
+  "gelijkheid_pct": 95
+ },
+ {
+  "patch": "debian/0005-lib-index-mail-index-strmap-Fix-OOB-read-from-trunca.patch",
+  "onderwerp": "lib-index: mail-index-strmap - Fix OOB read from truncated record size",
+  "auteur": "Aki Tuomi <aki.tuomi@open-xcha",
+  "upstream_commit": "core:8d4ff69d4a40d1073946823cd0f7c1d937f51aee",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/0006-lib-index-Rename-crc32-variables-parameters-to-hash-.patch",
+  "onderwerp": "lib-index: Rename crc32 variables/parameters to hash in strmap",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:ec847941fd1d958b03d5578060abd294b1dc3cf8",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0007-lib-index-Add-keyed-xxh64-strmap-format-v2-gated-by-.patch",
+  "onderwerp": "lib-index: Add keyed xxh64 strmap format v2, gated by config version",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:fed5164930daf472fbb759096037efd5e7ee8468",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0008-doveadm-Fix-ubsan-unsigned-integer-overflow-error.patch",
+  "onderwerp": "doveadm: Fix ubsan unsigned integer overflow error",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:03bd8a3d2c2783ab3bb6ab79eab9a2fc3609a6a6",
+  "gelijkheid_pct": 80
+ },
+ {
+  "patch": "debian/0009-config-Assume-dovecot_config_version-0.0.0-is-the-sa.patch",
+  "onderwerp": "config: Assume dovecot_config_version=0.0.0 is the same as the latest ",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:3612c5ed51acb43c8142713c64cad6cc4234d4d6",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0010-lib-master-Move-config_version_find-from-src-config-.patch",
+  "onderwerp": "lib-master: Move config_version_find() from src/config/config-parser.c",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:1a02e74b03cbd298ca4d863735650cc13304513b",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0011-lib-lib-master-Move-version_-to-lib-version.-ch.patch",
+  "onderwerp": "lib, lib-master: Move version_*() to lib/version.[ch]",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:4d886f42e4524ed4df27042e33546512f3fe20cf",
+  "gelijkheid_pct": 99
+ },
+ {
+  "patch": "debian/0012-config-doveconf-dF-Add-dovecot_storage_version.patch",
+  "onderwerp": "config: doveconf -dF - Add dovecot_storage_version",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:8fedf386644e979f731854e53aa2e26d599776a5",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-lib-sieve-util-edit-mail-Fix-writing-to-freed-memory.patch",
+  "onderwerp": "lib-sieve: util: edit-mail - Fix writing to freed memory",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:69bac9cd6d4ac09100ee50c98052be1437f1da29",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-lib-sieve-util-test-edit-mail-Adjust-to-changes-in-d.patch",
+  "onderwerp": "lib-sieve: util: test-edit-mail - Adjust to changes in dovecot core li",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "pigeonhole:cd9870e7f87e9d91e9d05b402da653df845b4f8f",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-lib-sieve-edit_mail_headers_parse-Fix-info-leak-via-.patch",
+  "onderwerp": "lib-sieve: edit_mail_headers_parse() - Fix info leak via NUL-truncated",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "pigeonhole:a44ba381619a06416ce3f34eae9765de46ece5d9",
+  "gelijkheid_pct": 85
+ },
+ {
+  "patch": "debian/0001-login-common-client-common-Add-client_disconnect-vfu.patch",
+  "onderwerp": "login-common: client-common - Add client_disconnect() vfunc",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "core:eff88f8682aa47791efb7a0ad3c2653d7cdeab38",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-submission-login-client-Fix-panic-occurring-at-mail_.patch",
+  "onderwerp": "submission-login: client - Fix panic occurring at mail_max_userip_conn",
+  "auteur": "Stephan Bosch <stephan.bosch@o",
+  "upstream_commit": "core:ff8d8059d7ba85375c6dc723fc1b7743114fbba4",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0003-lib-smtp-smtp-server-Expose-smtp_server_connection_r.patch",
+  "onderwerp": "lib-smtp: smtp-server - Expose smtp_server_connection_reply_immediate",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:3e1959d6820207393c7059944333102d4897ef83",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0004-submission-login-client-authenticate-Reply-421-4.7.0.patch",
+  "onderwerp": "submission-login: client-authenticate - Reply 421 4.7.0 on mail_max_us",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:d4e13a3773db97a1ce6f4545d43c64ef0780672c",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-commin-Rename-LOGIN_PROXY_FAILURE_TYPE_AUTH-to-LOGIN.patch",
+  "onderwerp": "*-commin: Rename LOGIN_PROXY_FAILURE_TYPE_AUTH to LOGIN_PROXY_FAILURE_",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:4d016e968857437ca1a6aa804c473e06079539f2",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0001-managesieve-login-Adjust-to-core-s-login_proxy_failu.patch",
+  "onderwerp": "",
+  "auteur": "",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/0001-login-common-login-Add-proxy_dest_connection_limit-e.patch",
+  "onderwerp": "login-common, *-login: Add proxy_dest_connection_limit error_code to p",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:db0835c84bf754a260ce0d3dca1d69eb90f87518",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0005-submission-login-submission-proxy-Recognize-421-4.7..patch",
+  "onderwerp": "submission-login: submission-proxy - Recognize 421 4.7.0 as connection",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:a16f235aafb557eab10a653c4689d43e51fedcac",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/0001-managesieve-login-Support-LOGIN_PROXY_FAILURE_TYPE_A.patch",
+  "onderwerp": "",
+  "auteur": "",
+  "upstream_commit": null,
+  "gelijkheid_pct": null
+ },
+ {
+  "patch": "debian/0001-login-Add-LOGIN_PROXY_FAILURE_TYPE_AUTH_NOT_REPLIED.patch",
+  "onderwerp": "*-login: Add LOGIN_PROXY_FAILURE_TYPE_AUTH_NOT_REPLIED",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:5fde53de4ebdf791a5fe583d4f8e52b89215bc7c",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/0001-dsync-Avoid-potentially-excessive-data-stack-growth-.patch",
+  "onderwerp": "dsync: Avoid potentially excessive data stack growth for mailbox attri",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:bd707cab9decd4a069c9cdfd3e28d28cf9346fdd",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/0002-dsync-Fix-escaping-mail-or-attribute-value-that-begi.patch",
+  "onderwerp": "dsync: Fix escaping mail or attribute value that begins with a \".\" lin",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:7d782e5f5e51f63483393a460594d6a8f920b6d6",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/0001-imap-Extract-side-channel-ostream-creation-into-help.patch",
+  "onderwerp": "imap: Extract side-channel ostream creation into helper",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:34787cb86a0147d987ab821772d310faab048ba6",
+  "gelijkheid_pct": 96
+ },
+ {
+  "patch": "debian/0002-imap-Recreate-multiplex-ostream-side-channel-after-u.patch",
+  "onderwerp": "imap: Recreate multiplex ostream side channel after unhibernation",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:c7d4e41586ac8049839529ab20f36c6fbb485112",
+  "gelijkheid_pct": 88
+ },
+ {
+  "patch": "debian/0003-lib-compression-Add-o_stream_deflate_reset_dict.patch",
+  "onderwerp": "lib-compression: Add o_stream_deflate_reset_dict()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:34c2a1e6b2373afcf0e11e7a1387aced82669b9d",
+  "gelijkheid_pct": 98
+ },
+ {
+  "patch": "debian/0004-imap-login-Add-dict_reset-side-channel-command-to-im.patch",
+  "onderwerp": "imap-login: Add dict_reset side-channel command to imap-proxy",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:dd2cd9fec90267ed9b34e93a46a26b36fbbb457f",
+  "gelijkheid_pct": 93
+ },
+ {
+  "patch": "debian/0005-imap-Add-imap_compress_on_proxy-hidden-setting.patch",
+  "onderwerp": "imap: Add imap_compress_on_proxy hidden setting",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:da832e63e91d640e9a4bc57189c488cd97d99477",
+  "gelijkheid_pct": 86
+ },
+ {
+  "patch": "debian/0006-imap-Reset-DEFLATE-dictionary-after-every-tagged-rep.patch",
+  "onderwerp": "imap: Reset DEFLATE dictionary after every tagged reply",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:bc04ca866cbdd9a3228816fbc302c2024d207995",
+  "gelijkheid_pct": 94
+ },
+ {
+  "patch": "debian/0001-submission-Fix-settings-leak-on-error-paths-in-clien.patch",
+  "onderwerp": "submission: Fix settings leak on error paths in client_create_from_inp",
+  "auteur": "Markus Valentin <markus.valent",
+  "upstream_commit": "core:335abc77650a69860ff522ba87e714173a4e6049",
+  "gelijkheid_pct": 50
+ },
+ {
+  "patch": "debian/0002-auth-Fix-prefixing-forward_fields-without-a-value-fr.patch",
+  "onderwerp": "auth: Fix prefixing forward_fields without a value from client",
+  "auteur": "Markus Valentin <markus.valent",
+  "upstream_commit": "core:7e60077cafabc3626a6bd7071b753e1c57415558",
+  "gelijkheid_pct": 67
+ },
+ {
+  "patch": "debian/0001-lib-imap-urlauth-Fix-leaking-uninitialized-memory-in.patch",
+  "onderwerp": "lib-imap-urlauth: Fix leaking uninitialized memory into client error m",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:48d8141049f7150a0469a4efe68669fbf8bcbb24",
+  "gelijkheid_pct": 75
+ },
+ {
+  "patch": "debian/0001-lib-Add-str_equals_timing_safe.patch",
+  "onderwerp": "lib: Add str_equals_timing_safe()",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:17212df02d002be8b310d41205b32e04da666a4b",
+  "gelijkheid_pct": 100
+ },
+ {
+  "patch": "debian/0002-doveadm-Avoid-leaking-doveadm_password-or-doveadm_ap.patch",
+  "onderwerp": "doveadm: Avoid leaking doveadm_password or doveadm_api_key lengths",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:647e76a865ba173f6182e211c57ec3c2942a6b04",
+  "gelijkheid_pct": 86
+ },
+ {
+  "patch": "debian/0001-login-common-Fix-crash-when-XCLIENT-FORWARD-base64-c.patch",
+  "onderwerp": "login-common: Fix crash when XCLIENT FORWARD= base64 contains NUL byte",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:0a1adbe37e03e859681bab6186494600b1c708ac",
+  "gelijkheid_pct": 83
+ },
+ {
+  "patch": "debian/0002-login-common-Avoid-array_front-panic-on-empty-forwar.patch",
+  "onderwerp": "login-common: Avoid array_front() panic on empty forward_fields array",
+  "auteur": "Timo Sirainen <timo.sirainen@o",
+  "upstream_commit": "core:991780f2a9d567f9c2f4b136d96b0b35e1d8e9e1",
+  "gelijkheid_pct": 67
+ }
+]
