@@ -404,19 +404,26 @@ def t_quota():
         raise AssertionError(diag + "\n--- doveadm quota get:\n" +
                              run(["doveadm", "quota", "get", "-u", user], check=False) +
                              "\n--- doveadm user:\n" + run(["doveadm", "user", user], check=False))
+    # quota_storage_grace (standaard 10 MB) laat één bericht over de grens
+    # toe zolang de gebruiker eronder zat; daarna moet elke aflevering met
+    # een permanente fout (5xx) worden geweigerd (quota_full_tempfail = no).
     big = msg("Te groot", body=("Q" * 998 + "\r\n") * 100)  # ~100 kB > 64 kB quota
-    try:
-        r = lmtp_deliver(user, big)
-        raise AssertionError("bericht boven quota werd geaccepteerd: %r" % (r,))
-    except smtplib.SMTPRecipientsRefused as e:
-        code, text = list(e.recipients.values())[0]
-    except smtplib.SMTPDataError as e:
-        code, text = e.smtp_code, e.smtp_error
-    assert 500 <= code < 600, (code, text)
+    results = []
+    for _ in range(2):
+        try:
+            r = lmtp_deliver(user, big)
+            results.append((250, b"OK") if not r else list(r.values())[0])
+        except smtplib.SMTPRecipientsRefused as e:
+            results.append(list(e.recipients.values())[0])
+        except smtplib.SMTPDataError as e:
+            results.append((e.smtp_code, e.smtp_error))
+    code, text = results[-1]
+    assert 500 <= code < 600, "tweede aflevering boven quota niet geweigerd: %r" % (results,)
     out = run(["doveadm", "quota", "get", "-u", user])
     assert "STORAGE" in out, out
-    return "%s; te groot bericht geweigerd met %d %s" % (
-        b" ".join(quota).decode(errors="replace")[:80], code, text.decode(errors="replace")[:60])
+    return "%s; afleveringen: %s" % (
+        b" ".join(quota).decode(errors="replace")[:80],
+        ", ".join("%d %s" % (c, t.decode(errors="replace")[:50]) for c, t in results))
 
 
 def managesieve(user, commands):

@@ -84,12 +84,15 @@ useradd -m -s /bin/bash da-owner
 OWNER_UID="$(id -u da-owner)"; MAIL_GID="$(getent group mail | cut -d: -f3)"
 mkdir -p /etc/virtual/example.test
 hash() { python3 -c 'import crypt,sys; print(crypt.crypt(sys.argv[1], crypt.mksalt(crypt.METHOD_SHA512)))' "$1"; }
+# Regelformaat zoals DirectAdmin het schrijft (zeven dubbele punten vóór de
+# extra velden), bijvoorbeeld:
+#   user:$6$...:503:12::/home/<owner>/imap/<domein>/user:/bin/false:userdb_quota_rule=*:bytes=50M
 for u in alice bob quotauser; do
   home="/home/da-owner/imap/example.test/$u"
   mkdir -p "$home"
-  quota=""
-  [ "$u" = quotauser ] && quota="userdb_quota_rule=*:bytes=65536"
-  echo "$u:$(hash "VirtTest-Only-$u"):${OWNER_UID}:${MAIL_GID}::${home}:/bin/false::${quota}" >> /etc/virtual/example.test/passwd
+  line="$u:$(hash "VirtTest-Only-$u"):${OWNER_UID}:${MAIL_GID}::${home}:/bin/false"
+  [ "$u" = quotauser ] && line="$line:userdb_quota_rule=*:bytes=65536"
+  echo "$line" >> /etc/virtual/example.test/passwd
 done
 chown -R da-owner:mail /home/da-owner/imap
 chmod 640 /etc/virtual/example.test/passwd
