@@ -7,13 +7,13 @@ set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; OUT="$2"; mkdir -p "$OUT"
 . "$ROOT/build/build.env"
 . "$ROOT/scripts/lib/annotate.sh"
-if ! grep -q '^gpgcheck=1' /etc/yum.repos.d/almalinux.repo || grep -q '^gpgcheck=0' /etc/yum.repos.d/almalinux*.repo; then
-  annotate error "dnf" "gpgcheck staat niet overal aan"; exit 1
-fi
-dnf -y -q install dnf-plugins-core
+. "$ROOT/scripts/lib/dnf.sh"
+dnf_check_gpg
+dnf_install dnf-plugins-core
 dnf config-manager --set-enabled powertools
 mapfile -t PKGS < <(grep -vE '^\s*(#|$)' "$ROOT/build/packages-build.txt")
-dnf -y -q --setopt=install_weak_deps=False install "${PKGS[@]}"
+dnf_install "${PKGS[@]}"
+dnf_check_gpg
 
 gccv="$(gcc -dumpfullversion)"
 pcre="$(rpm -q pcre2)"

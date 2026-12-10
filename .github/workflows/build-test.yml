@@ -47,6 +47,7 @@ jobs:
           path: |
             out/debian/verification.md
             out/debian/patches.md
+            out/debian/patch-provenance.txt
           retention-days: 90
 
   build:
@@ -65,13 +66,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Bouwafhankelijkheden (officiële AlmaLinux 8-repo's)
-        run: scripts/ci/install-build-deps.sh . out/build-${{ matrix.mode }}
+        timeout-minutes: 50
+        run: scripts/ci/install-build-deps.sh . /tmp/deps
       - name: Compileren en upstream-tests als niet-root-gebruiker
         run: |
           . build/build.env
           useradd -m builder
           mkdir -p "$BUILD_DIR" /tmp/out
-          chown builder: "$BUILD_DIR" /tmp/out
+          cp /tmp/deps/* /tmp/out/
+          chown -R builder: "$BUILD_DIR" /tmp/out
           runuser -u builder -- scripts/build.sh "$PWD" "${{ matrix.mode }}" /tmp/out
       - name: Uitvoer verzamelen
         if: always()
@@ -107,11 +110,8 @@ jobs:
           name: build-${{ matrix.mode }}
           path: out/build
       - name: Alleen runtime- en testpakketten installeren (geen -devel)
-        run: |
-          mapfile -t RT < <(grep -vE '^\s*(#|$)' build/packages-runtime.txt)
-          mapfile -t TP < <(grep -vE '^\s*(#|$)' build/packages-test.txt)
-          dnf -y -q --setopt=install_weak_deps=False install "${RT[@]}" "${TP[@]}" file
-          if rpm -qa | grep -E -- '-devel-' ; then echo "devel-pakketten aanwezig in testomgeving"; exit 1; fi
+        timeout-minutes: 50
+        run: scripts/ci/install-test-deps.sh . out/test-${{ matrix.mode }}
       - name: Tests uitvoeren
         run: tests/functional/run.sh "$PWD" out/build/stage.tar.gz "${{ matrix.mode }}" out/test-${{ matrix.mode }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -120,3 +120,97 @@ jobs:
           name: test-${{ matrix.mode }}
           path: out/test-${{ matrix.mode }}
           retention-days: 30
+
+  rollback:
+    name: Installatie- en rollbacktest
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: out
+      - name: Alleen runtime- en testpakketten installeren (geen -devel)
+        timeout-minutes: 50
+        run: scripts/ci/install-test-deps.sh .
+      - name: Referentie installeren, gepatchte build installeren, terugdraaien
+        run: tests/functional/rollback.sh "$PWD" out/build-vanilla/stage.tar.gz out/build-patched/stage.tar.gz out/rollback
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rollback
+          path: out/rollback
+          retention-days: 30
+
+  package:
+    name: Installatie-artifact, SBOM en rapporten
+    needs: [provenance, build, test, rollback]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    outputs:
+      artifact: ${{ steps.naam.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: in
+      - name: Hulpmiddelen (officiële AlmaLinux 8-repo's)
+        timeout-minutes: 50
+        run: |
+          . scripts/lib/annotate.sh; . scripts/lib/dnf.sh
+          dnf_check_gpg && dnf_install python3 xz tar gzip findutils
+      - id: naam
+        name: Artifactnaam
+        run: |
+          . build/build.env; . sources/upstream.env
+          echo "artifact=dovecot-${DOVECOT_VERSION}-${BUILD_REVISION}-el8.x86_64" >> "$GITHUB_OUTPUT"
+      - name: Samenstellen en controleren
+        run: scripts/release/package.sh "$PWD" in/build-patched in/test-patched in/test-vanilla in/rollback in/provenance dist
+      - name: Rapport in het log en de samenvatting
+        run: |
+          . scripts/lib/annotate.sh
+          cat dist/reports/build-en-testrapport.md
+          summary < dist/reports/build-en-testrapport.md
+          dump_bundle reports dist reports SHA256SUMS provenance.intoto.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.naam.outputs.artifact }}
+          path: dist
+          retention-days: 90
+          if-no-files-found: error
+
+  # Ondertekende build-provenance (Sigstore) via GitHub-attestaties. Staat uit
+  # tenzij de repository-variabele ENABLE_ATTESTATION op 'true' staat: voor
+  # private repositories vereist dit GitHub Enterprise Cloud, en zonder dat
+  # zou de publieke Sigstore-transparantielog de repositorynaam vastleggen.
+  # Zie docs/supply-chain.md. Alleen deze job krijgt extra rechten.
+  attest:
+    name: Artifact-attestatie (optioneel)
+    needs: package
+    if: vars.ENABLE_ATTESTATION == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: dist
+      - name: Checksums controleren
+        run: cd dist && sha256sum -c SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS

@@ -35,4 +35,6 @@ if [ -n "$DA" ] && [ -d "$DA/custombuild/patches" ]; then
   done
 fi
 [ "$fail" -eq 0 ] || exit 1
-annotate notice "Patchherkomst" "Alle $(find "$ROOT/patches/debian" -name '*.patch' | wc -l) Debian-patches zijn byte-identiek aan de geverifieerde Debian-bron."
+msg="Alle $(find "$ROOT/patches/debian" -name '*.patch' | wc -l) Debian-patches en series.debian zijn byte-identiek aan de geverifieerde Debian-bron ($(sed -n 's/^DEBIAN_VERSION=//p' "$ROOT/sources/debian.env"))."
+echo "$msg" > "$DEB/patch-provenance.txt"
+annotate notice "Patchherkomst" "$msg"

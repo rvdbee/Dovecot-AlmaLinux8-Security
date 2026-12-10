@@ -10,6 +10,10 @@ rc=0
 
 "$ROOT/tests/functional/setup.sh" "$ROOT" "$STAGE" || { annotate error "Testomgeving" "setup.sh mislukt"; exit 1; }
 
+dovecot --version > "$OUT/dovecot-version.txt" 2>&1 || true
+dovecot --build-options > "$OUT/build-options.txt" 2>&1 || true
+cat "$OUT/dovecot-version.txt" "$OUT/build-options.txt"
+
 echo "::group::Runtime-afhankelijkheden (ldd)"
 : > "$OUT/runtime-ldd.txt"
 missing=0

@@ -7,11 +7,8 @@ ROOT="$(cd "$1" && pwd)"; STAGE="$2"
 DA="$ROOT/directadmin/custombuild-1.717"
 . "$ROOT/scripts/lib/annotate.sh"
 
-# 1. Artifact installeren (zoals 'make install' van CustomBuild: over /)
-T="$(mktemp -d)"
-tar -xzf "$STAGE" -C "$T"
-cp -a "$T/stage/." /
-rm -rf "$T"
+# 1. Artifact installeren over / (zoals docs/installatie-concept.md stap 4)
+tar -xzf "$STAGE" -C / --strip-components=1 --no-overwrite-dir stage
 ldconfig
 
 # 2. Systeemgebruikers zoals op een DirectAdmin-server

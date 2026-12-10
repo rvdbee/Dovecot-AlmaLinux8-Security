@@ -31,3 +31,6 @@ libzstd-devel
 libcap-devel
 libxcrypt-devel
 pcre2-devel
+# Tekensetconversie (EUC-JP, ISO-2022-JP, ...) voor de upstream-test
+# "message decoder charset"; op EL8 sinds 8.x een apart subpakket van glibc.
+glibc-gconv-extra

@@ -75,6 +75,21 @@ if [ "$MODE" = patched ]; then
     ( cd "$d" && autoreconf -vif ) > "$LOG/autoreconf-$n.log" 2>&1 || { tail -60 "$LOG/autoreconf-$n.log"; exit 1; }
   done
   endstep
+
+  step "CustomBuild-bronpakket (gepatchte bron, zonder DirectAdmin-patch)"
+  # Voor integratievariant B (docs/directadmin-integratie.md): CustomBuild past
+  # dovecot-log-pid.patch zelf toe, dus die wordt hier teruggedraaid.
+  CB="$W/cbsrc"; rm -rf "$CB"; mkdir -p "$CB"
+  cp -a "$W/src" "$CB/dovecot-${DOVECOT_VERSION}"
+  mv "$CB/dovecot-${DOVECOT_VERSION}/pigeonhole" "$CB/dovecot-pigeonhole-${PIGEONHOLE_VERSION}"
+  patch -d "$CB/dovecot-${DOVECOT_VERSION}" -R -p1 --batch --fuzz=0 < "$ROOT/patches/directadmin/dovecot-log-pid.patch" > /dev/null
+  find "$CB" -name autom4te.cache -type d -prune -exec rm -rf {} +
+  for t in "dovecot-${DOVECOT_VERSION}" "dovecot-pigeonhole-${PIGEONHOLE_VERSION}"; do
+    tar -C "$CB" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" -cf - "$t" \
+      | gzip -n -9 > "$OUT/custombuild-$t.tar.gz"
+  done
+  rm -rf "$CB"
+  endstep
 fi
 
 step "Dovecot configureren"
