@@ -36,6 +36,29 @@ rm -f /etc/dovecot/conf.d/90-fts-xapian.conf
 cp "$ROOT/tests/config/99-da01-security.conf" /etc/dovecot/conf.d/
 cp "$ROOT/tests/config/98-test-logging.conf" /etc/dovecot/conf.d/
 cp "$DA/dovecot/pam.d/dovecot" /etc/pam.d/dovecot
+# De DirectAdmin-PAM-configuratie gebruikt 'include password-auth'. Op een
+# volledige AlmaLinux 8-installatie maakt authselect dat bestand aan; in een
+# kale container kan het ontbreken. Alleen dan: authselect-profiel 'minimal',
+# of als dat niet kan een gelijkwaardige pam_unix-configuratie.
+if [ ! -e /etc/pam.d/password-auth ]; then
+  if command -v authselect >/dev/null 2>&1; then
+    authselect select minimal --force >/dev/null 2>&1 || true
+  fi
+  if [ ! -e /etc/pam.d/password-auth ]; then
+    cat > /etc/pam.d/password-auth <<'PAM'
+auth        required      pam_env.so
+auth        sufficient    pam_unix.so try_first_pass
+auth        required      pam_deny.so
+account     required      pam_unix.so
+password    sufficient    pam_unix.so sha512 shadow use_authtok
+password    required      pam_deny.so
+session     optional      pam_keyinit.so revoke
+session     required      pam_limits.so
+session     required      pam_unix.so
+PAM
+  fi
+  annotate notice "PAM" "password-auth ontbrak in de testcontainer en is aangemaakt (minimal/pam_unix)"
+fi
 
 # 4. Synthetische TLS-certificaten (test-CA)
 mkdir -p /etc/dovecot/test-ca
