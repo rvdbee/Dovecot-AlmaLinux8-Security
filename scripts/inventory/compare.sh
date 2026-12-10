@@ -76,4 +76,6 @@ if [ "$failed" -gt 0 ]; then
   annotate_file warning "Mislukte patches (details)" "$OUT/apply-failures.txt" 40000
 fi
 summary < "$OUT/orig-diff.md"; summary < "$OUT/apply.md"
+cat "$OUT/orig-diff.md" "$OUT/apply.md"; [ -f "$OUT/apply-failures.txt" ] && cat "$OUT/apply-failures.txt"
+dump_bundle compare "$OUT" apply-logs
 exit 0

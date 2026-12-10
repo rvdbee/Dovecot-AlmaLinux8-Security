@@ -35,3 +35,17 @@ summary() {
     cat
   fi
 }
+
+# dump_bundle <naam> <basismap> <paden...>
+# Zet bestanden als base64-gecodeerde tar.xz in het buildlog, zodat ze ook
+# zonder artifact-toegang controleerbaar en reproduceerbaar zijn. De SHA-256
+# van de bundel wordt ernaast vermeld.
+dump_bundle() {
+  local name="$1" base="$2"; shift 2
+  local tmp; tmp="$(mktemp)"
+  tar -C "$base" --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' -cJf "$tmp" "$@"
+  echo "=====BEGIN BUNDLE $name sha256=$(sha256sum "$tmp" | cut -d' ' -f1)====="
+  base64 -w 120 "$tmp"
+  echo "=====END BUNDLE $name====="
+  rm -f "$tmp"
+}

@@ -28,7 +28,7 @@ if [ -n "$COMMIT" ]; then
     echo "- custombuild-map: \`${CB#$OUT/}\`" >> "$REPORT"
     if [ -n "$CB" ]; then
       mkdir -p "$OUT/custombuild"
-      ( cd "$CB" && find . \( -ipath '*dovecot*' -o -ipath '*pigeonhole*' -o -name 'versions*.txt' -o -name build -o -name options.conf -o -name '*.sh' \) -type f -print0 \
+      ( cd "$CB" && find . \( -ipath '*dovecot*' -o -ipath '*pigeonhole*' -o -name 'versions*.txt' -o -path ./build -o -name 'options.conf*' -o -ipath '*exim*' -o -ipath '*roundcube*' \) -type f -print0 \
           | xargs -0 -I{} cp --parents {} "$OUT/custombuild/" )
       {
         echo; echo "## Dovecot-gerelateerde bestanden in custombuild"; echo '```'
@@ -87,7 +87,9 @@ annotate_file notice "DirectAdmin inventaris" "$REPORT"
 for f in "$OUT/build-dovecot-function.sh" "$OUT/build-dovecot-grep.txt"; do
   [ -s "$f" ] && annotate_file notice "DA $(basename "$f")" "$f"
 done
-for f in $(find "$OUT/custombuild" -path '*configure*' -ipath '*dovecot*' -type f 2>/dev/null | head -5) "$OUT"/files/*.patch; do
-  [ -s "$f" ] && annotate_file notice "DA ${f#$OUT/}" "$f" 20000
-done
 summary < "$REPORT"
+cat "$REPORT"
+paths=(report.md)
+for d in custombuild files build-dovecot-function.sh build-dovecot-grep.txt; do [ -e "$OUT/$d" ] && paths+=("$d"); done
+# geen tarballs in de bundel (die zijn identiek gecontroleerd met upstream)
+dump_bundle directadmin "$OUT" --exclude='*.tar.gz' "${paths[@]}"
