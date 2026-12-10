@@ -1,0 +1,25 @@
+From 5e72915a0d803154ab50958364ff4ce78ea146da Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Wed, 3 Jun 2026 18:04:42 +0300
+Subject: [PATCH 1/5] lib: i_close_fd*() - Document that it preserves errno
+
+---
+ src/lib/fd-util.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/lib/fd-util.h b/src/lib/fd-util.h
+index 54bdd63160..3f46892759 100644
+--- a/src/lib/fd-util.h
++++ b/src/lib/fd-util.h
+@@ -17,7 +17,7 @@ void fd_close_maybe_stdio(int *fd_in, int *fd_out);
+ 
+ /* Close the fd and set it to -1. This assert-crashes if fd == 0, and is a
+    no-op if fd == -1. Normally fd == 0 would happen only if an uninitialized
+-   fd is attempted to be closed, which is a bug. */
++   fd is attempted to be closed, which is a bug. Preserves original errno. */
+ void i_close_fd_path(int *fd, const char *path, const char *arg,
+ 		     const char *func, const char *file, int line);
+ #define i_close_fd_path(fd, path) i_close_fd_path((fd), (path), #fd, __func__, __FILE__, __LINE__)
+-- 
+2.39.5
+

@@ -1,0 +1,36 @@
+From 275331da2aca21fb75483f226e72b0890d43ede4 Mon Sep 17 00:00:00 2001
+From: Stephan Bosch <stephan.bosch@open-xchange.com>
+Date: Fri, 28 Nov 2025 03:32:36 +0100
+Subject: [PATCH 1/5] login-common: client-common - Add client_disconnect()
+ vfunc
+
+---
+ src/login-common/client-common.c | 2 ++
+ src/login-common/client-common.h | 1 +
+ 2 files changed, 3 insertions(+)
+
+Index: trixie/src/login-common/client-common.c
+===================================================================
+--- trixie.orig/src/login-common/client-common.c
++++ trixie/src/login-common/client-common.c
+@@ -433,6 +433,8 @@ void client_disconnect(struct client *cl
+ 	if (!client->login_success) {
+ 		bool unref = FALSE;
+ 
++		if (client->v.disconnect != NULL)
++			client->v.disconnect(client, reason);
+ 		io_remove(&client->io);
+ 		ssl_iostream_destroy(&client->ssl_iostream);
+ 		if (client->iostream_fd_proxy != NULL) {
+Index: trixie/src/login-common/client-common.h
+===================================================================
+--- trixie.orig/src/login-common/client-common.h
++++ trixie/src/login-common/client-common.h
+@@ -122,6 +122,7 @@ struct client_auth_reply {
+ struct client_vfuncs {
+ 	struct client *(*alloc)(pool_t pool);
+ 	int (*create)(struct client *client);
++	void (*disconnect)(struct client *client, const char *reason);
+ 	void (*destroy)(struct client *client);
+ 	int (*reload_config)(struct client *client, const char **error_r);
+ 	void (*notify_auth_ready)(struct client *client);

@@ -1,0 +1,50 @@
+From 54211965c41eb15290bae017b8acfd95d08e0a9e Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Sun, 3 May 2026 16:24:38 +0000
+Subject: [PATCH 2/2] login-common: Avoid array_front() panic on empty
+ forward_fields array
+
+sasl_server_auth_request_info_fill() and proxy_redirect_reauth()
+NUL-terminate the forward_fields array via array_append_zero() +
+array_pop_back() and then call array_front() to hand the C array to
+the auth client. array_front() asserts when the array is empty, so a
+created-but-empty forward_fields array crashes login.
+
+The empty-array case is no longer reachable from
+client_forward_decode_base64() after the previous commit, but guard
+defensively here as well: any future caller that creates the array
+without populating it should not be able to panic the process.
+---
+ src/login-common/client-common-auth.c | 2 +-
+ src/login-common/sasl-server.c        | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/login-common/client-common-auth.c b/src/login-common/client-common-auth.c
+index 0b226497c6..36ed7211a7 100644
+--- a/src/login-common/client-common-auth.c
++++ b/src/login-common/client-common-auth.c
+@@ -490,7 +490,7 @@ proxy_redirect_reauth(struct client *client, const char *destuser,
+ 	t_array_init(&info.extra_fields, N_ELEMENTS(extra_fields));
+ 	array_append(&info.extra_fields, extra_fields,
+ 		     N_ELEMENTS(extra_fields));
+-	if (array_is_created(&client->forward_fields)) {
++	if (array_not_empty(&client->forward_fields)) {
+ 		array_append_zero(&client->forward_fields);
+ 		array_pop_back(&client->forward_fields);
+ 		info.forward_fields = array_front(&client->forward_fields);
+diff --git a/src/login-common/sasl-server.c b/src/login-common/sasl-server.c
+index f02262c00f..88d46e7c68 100644
+--- a/src/login-common/sasl-server.c
++++ b/src/login-common/sasl-server.c
+@@ -534,7 +534,7 @@ int sasl_server_auth_request_info_fill(struct client *client,
+ 	info_r->real_remote_port = client->real_remote_port;
+ 	if (client->client_id != NULL)
+ 		info_r->client_id = str_c(client->client_id);
+-	if (array_is_created(&client->forward_fields)) {
++	if (array_not_empty(&client->forward_fields)) {
+ 		array_append_zero(&client->forward_fields);
+ 		array_pop_back(&client->forward_fields);
+ 		info_r->forward_fields = array_front(&client->forward_fields);
+-- 
+2.47.3
+

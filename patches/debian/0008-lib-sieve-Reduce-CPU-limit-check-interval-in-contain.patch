@@ -1,0 +1,40 @@
+From 01c95a5503ec53c40f12d40de0b508838f6b041d Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Mon, 25 May 2026 14:54:03 +0000
+Subject: [PATCH] lib-sieve: Reduce CPU limit check interval in :contains and
+ :matches matchers
+
+Reduce the interval to 64 so worst-case work between checks is ~64 MiB.
+cpu_limit_exceeded() is a signal-counter comparison with no syscall, so
+the higher call frequency has no measurable cost.
+---
+ src/lib-sieve/mcht-contains.c | 2 +-
+ src/lib-sieve/mcht-matches.c  | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+Index: trixie/pigeonhole/src/lib-sieve/mcht-contains.c
+===================================================================
+--- trixie.orig/pigeonhole/src/lib-sieve/mcht-contains.c
++++ trixie/pigeonhole/src/lib-sieve/mcht-contains.c
+@@ -45,7 +45,7 @@ const struct sieve_match_type_def contai
+  * configured sieve_max_cpu_time (which is otherwise only checked between
+  * bytecode operations).
+  */
+-#define SIEVE_CONTAINS_CPU_CHECK_INTERVAL 4096
++#define SIEVE_CONTAINS_CPU_CHECK_INTERVAL 64
+ 
+ static int mcht_contains_match_key
+ (struct sieve_match_context *mctx, const char *val, size_t val_size,
+Index: trixie/pigeonhole/src/lib-sieve/mcht-matches.c
+===================================================================
+--- trixie.orig/pigeonhole/src/lib-sieve/mcht-matches.c
++++ trixie/pigeonhole/src/lib-sieve/mcht-matches.c
+@@ -53,7 +53,7 @@ const struct sieve_match_type_def matche
+  * configured sieve_max_cpu_time. Returns 1 on match, 0 on exhaustion, or -1
+  * when the CPU time limit was exceeded (mctx->exec_status is set).
+  */
+-#define SIEVE_MATCHES_CPU_CHECK_INTERVAL 4096
++#define SIEVE_MATCHES_CPU_CHECK_INTERVAL 64
+ 
+ static int
+ _string_find(struct sieve_match_context *mctx,

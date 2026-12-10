@@ -1,0 +1,9 @@
+# Bewust niet toegepaste patches. Formaat: <pad>|<reden>
+# scripts/apply-patches.sh controleert dat elke actieve patch uit
+# debian/patches/series hier of in patches/series staat (niets stilzwijgend overslaan).
+debian/skip-rfc-subdir.patch|Debian-specifiek (DFSG): Debian verwijdert pigeonhole/doc/rfc uit de orig-tarball; de upstream-tarball bevat die map wel.
+debian/Use-_FORTIFY_SOURCE-level-3.patch|Debian-specifiek (bouwvlaggen): wijzigt alleen m4; _FORTIFY_SOURCE=3 vereist GCC >= 12, op GCC 8.5/glibc 2.28 geen effect. Upstream-standaard (=2 via --enable-hardening) blijft actief.
+debian/fit-32-bit-test-integers.patch|Debian-specifiek (alleen unit-test op 32-bit architecturen); niet van toepassing op x86-64.
+debian/fix-man-errors.patch|Debian-specifiek (alleen groff-opmaak van manpages); geen functionele wijziging.
+directadmin/dovecot-maildirlock.patch|Wijzigt src/util/maildirlock.c, dat in Dovecot 2.4 niet meer bestaat; hoort bij de afzonderlijk gebouwde DirectAdmin-tool maildirlock.
+directadmin/dovecot-2.4.2-min-lua-version.patch|Wijzigt de gegenereerde configure van 2.4.2+ (Lua >= 5.3); niet van toepassing op 2.4.1-4 en Lua staat uit (--with-lua=no in configure.dovecot).

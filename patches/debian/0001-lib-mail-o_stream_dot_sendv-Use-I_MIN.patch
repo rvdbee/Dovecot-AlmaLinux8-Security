@@ -1,0 +1,23 @@
+From fc74e9b79107879c9f6f714c2c8becb533ba07d6 Mon Sep 17 00:00:00 2001
+From: Marco Bettini <marco.bettini@open-xchange.com>
+Date: Fri, 10 Apr 2026 08:53:36 +0000
+Subject: [PATCH 1/4] lib-mail: o_stream_dot_sendv() - Use I_MIN()
+
+---
+ src/lib-mail/ostream-dot.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+Index: trixie/src/lib-mail/ostream-dot.c
+===================================================================
+--- trixie.orig/src/lib-mail/ostream-dot.c
++++ trixie/src/lib-mail/ostream-dot.c
+@@ -198,8 +198,7 @@ o_stream_dot_sendv(struct ostream_privat
+ 		if (max_bytes == 0)
+ 			break;
+ 		i_assert(p <= pend);
+-		chunk = ((size_t)(p-data) >= max_bytes ?
+-				max_bytes : (size_t)(p - data));
++		chunk = I_MIN((size_t)(p - data), max_bytes);
+ 		if (chunk > 0) {
+ 			iovn.iov_base = data;
+ 			iovn.iov_len = chunk;

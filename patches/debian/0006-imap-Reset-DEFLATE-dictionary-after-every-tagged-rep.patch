@@ -1,0 +1,61 @@
+From 5ea530ea3677f5fe9d0a7040af87623f3f7af7ce Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Thu, 16 Apr 2026 17:38:53 +0200
+Subject: [PATCH 6/6] imap: Reset DEFLATE dictionary after every tagged reply
+
+Prevents CRIME-style cross-command compression oracle attacks
+(CVE-class: compression side-channel).  Without this fix an observer
+who can inject chosen plaintext into one IMAP command's response can
+measure the compressed size of a subsequent command's response and
+determine whether the secret content matches the injected plaintext.
+
+After each tagged response line is sent, the DEFLATE compression
+dictionary is reset via Z_FULL_FLUSH so that the compression history
+from one command cannot influence the compressed size of the next.
+
+For direct compression (imap_compress_on_proxy=no) the reset is applied
+to the local ostream.  For proxy-mode compression
+(imap_compress_on_proxy=yes) a "dict_reset" command is sent over the
+multiplex side channel to the imap-login process.
+---
+ src/imap/imap-client.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/src/imap/imap-client.c b/src/imap/imap-client.c
+index 4c8115f9a0..c44a4d810a 100644
+--- a/src/imap/imap-client.c
++++ b/src/imap/imap-client.c
+@@ -12,6 +12,7 @@
+ #include "istream-concat.h"
+ #include "ostream.h"
+ #include "ostream-multiplex.h"
++#include "ostream-zlib.h"
+ #include "time-util.h"
+ #include "settings.h"
+ #include "master-service.h"
+@@ -712,6 +713,22 @@ client_default_send_tagline(struct client_command_context *cmd, const char *data
+ 	} T_END;
+ 
+ 	client->last_output = ioloop_time;
++
++	/* Reset the DEFLATE compression dictionary after every tagged reply so
++	   that cross-command compression correlation attacks (CRIME-style) are
++	   not possible.  For proxy-mode compression the reset is forwarded to
++	   the imap-login process via the side channel; for direct compression
++	   it is applied to the local ostream immediately. */
++	if (client->compress_handler != NULL) {
++		if (client->multiplex_output != NULL &&
++		    client->set->imap_compress_on_proxy) {
++			i_assert(client->side_channel_output != NULL);
++			o_stream_nsend_str(client->side_channel_output,
++					   "dict_reset\n");
++		} else {
++			o_stream_deflate_reset_dict(client->output);
++		}
++	}
+ }
+ 
+ static int
+-- 
+2.47.3
+

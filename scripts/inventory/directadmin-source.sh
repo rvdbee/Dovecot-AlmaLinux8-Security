@@ -24,6 +24,9 @@ if [ -n "$COMMIT" ]; then
     echo "- pakket: \`$FILE\` sha256 \`$(sha256sum "$OUT/$FILE" | cut -d' ' -f1)\`" >> "$REPORT"
     mkdir -p "$OUT/da"
     tar -xzf "$OUT/$FILE" -C "$OUT/da"
+    tar -tzvf "$OUT/$FILE" > "$OUT/package-listing.txt"
+    # Alle bestanden in het pakket die naar Dovecot/Pigeonhole verwijzen
+    grep -rlaiE 'pigeonhole|dovecot-[0-9]' "$OUT/da" | sed "s#$OUT/da/##" | sort > "$OUT/files-mentioning-dovecot.txt" || true
     # CustomBuild-logica zit in de directadmin-binary; leg de Dovecot-gerelateerde
     # tekenreeksen vast (download-URL's, patchnamen, configure-aanroepen).
     DABIN="$(find "$OUT/da" -maxdepth 2 -type f -name directadmin | head -1)"
@@ -99,6 +102,6 @@ done
 summary < "$REPORT"
 cat "$REPORT"
 paths=(report.md)
-for d in custombuild files directadmin-strings.txt; do [ -e "$OUT/$d" ] && paths+=("$d"); done
+for d in custombuild files directadmin-strings.txt package-listing.txt files-mentioning-dovecot.txt; do [ -e "$OUT/$d" ] && paths+=("$d"); done
 # geen tarballs in de bundel (die zijn identiek gecontroleerd met upstream)
 dump_bundle directadmin "$OUT" --exclude='*.tar.gz' "${paths[@]}"

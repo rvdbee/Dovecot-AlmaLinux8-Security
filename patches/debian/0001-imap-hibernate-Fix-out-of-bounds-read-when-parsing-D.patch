@@ -1,0 +1,35 @@
+From b4da247c728ecddc125c2d4021b9b7f70ff1f549 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Thu, 16 Apr 2026 23:12:13 +0200
+Subject: [PATCH 1/2] imap-hibernate: Fix out-of-bounds read when parsing DONE
+ command tag
+
+The tag-skipping loop was missing a size>0 guard, so a malformed
+DONE command with no space/CR/tab terminator after the tag would
+read one byte past the end of the buffer. Also add a \0 check to
+stop on embedded null bytes, which are not valid tag characters.
+---
+ src/imap-hibernate/imap-client.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/imap-hibernate/imap-client.c b/src/imap-hibernate/imap-client.c
+index 5c11dd1dde..2110fe8e8e 100644
+--- a/src/imap-hibernate/imap-client.c
++++ b/src/imap-hibernate/imap-client.c
+@@ -362,9 +362,11 @@ imap_client_input_parse(const unsigned char *data, size_t size, const char **tag
+ 	tag_start = data;
+ 
+ 	/* skip over tag */
+-	while(data[0] != ' ' &&
++	while(size > 0 &&
++	      data[0] != ' ' &&
+ 	      data[0] != '\r' &&
+-	      data[0] != '\t' ) { data++; size--; }
++	      data[0] != '\t' &&
++	      data[0] != '\0') { data++; size--; }
+ 
+ 	tag_end = data;
+ 
+-- 
+2.47.3
+

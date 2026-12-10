@@ -1,0 +1,26 @@
+From 2b9a4e85bc4547fcff84398b2bda00d0ced09fae Mon Sep 17 00:00:00 2001
+From: Alexander Gerasiov <a@gerasiov.net>
+Date: Tue, 23 Sep 2025 13:50:43 +0300
+Subject: [PATCH] lib-sieve/sieve-script.c: sieve_script_create_common:
+ Correctly handle errors.
+
+Fixes null pointer deref (e.g. in case of absent file).
+---
+ src/lib-sieve/sieve-script.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+Index: dovecot/pigeonhole/src/lib-sieve/sieve-script.c
+===================================================================
+--- dovecot.orig/pigeonhole/src/lib-sieve/sieve-script.c
++++ dovecot/pigeonhole/src/lib-sieve/sieve-script.c
+@@ -166,8 +166,8 @@ sieve_script_create_common(struct sieve_
+ 		sieve_storage_unref(&storage);
+ 		if (ret > 0 && open &&
+ 		    sieve_script_open(script, error_code_r) < 0) {
+-			*error_r = sieve_storage_get_last_error(
+-				storage, error_code_r);
++			*error_r = sieve_script_get_last_error(
++				script, error_code_r);
+ 			sieve_script_unref(&script);
+ 			if (*error_code_r == SIEVE_ERROR_NOT_FOUND)
+ 				continue;

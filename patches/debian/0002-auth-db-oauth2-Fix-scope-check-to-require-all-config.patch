@@ -1,0 +1,49 @@
+From 5b894458088293ffaef32d028af81a70506b7f20 Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Wed, 3 Jun 2026 12:56:20 +0000
+Subject: [PATCH 2/4] auth: db-oauth2: Fix scope check to require all
+ configured scopes
+
+Switch token-in-scope check to AND semantics: all configured scopes
+must be present in the token. Behaviour now matches the JWT path.
+---
+ src/auth/db-oauth2.c | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+Index: trixie/src/auth/db-oauth2.c
+===================================================================
+--- trixie.orig/src/auth/db-oauth2.c
++++ trixie/src/auth/db-oauth2.c
+@@ -556,22 +556,25 @@ db_oauth2_token_in_scope(struct db_oauth
+ 	if (array_is_empty(&req->db->set->scope))
+ 		return TRUE;
+ 
+-	bool found = FALSE;
+ 	const char *value = auth_fields_find(req->fields, "scope");
+ 	bool has_scope = value != NULL;
+ 	if (!has_scope)
+ 		value = auth_fields_find(req->fields, "aud");
+ 	e_debug(authdb_event(req->auth_request),
+-		"Token scope(s): %s",
+-		value);
+-	if (value != NULL) {
+-		const char *wanted_scope;
++		"Token scope(s): %s", value);
++
++	bool found = FALSE;
++	if (value != NULL && *value != '\0') {
+ 		const char *const *entries = has_scope ?
+ 			t_strsplit_spaces(value, " ") :
+ 			t_strsplit_tabescaped(value);
+-		array_foreach_elem(&req->db->set->scope, wanted_scope) {
+-			if ((found = str_array_find(entries, wanted_scope)))
++		const char *wanted;
++		found = TRUE;
++		array_foreach_elem(&req->db->set->scope, wanted) {
++			if (!str_array_find(entries, wanted)) {
++				found = FALSE;
+ 				break;
++			}
+ 		}
+ 	}
+ 	if (!found) {

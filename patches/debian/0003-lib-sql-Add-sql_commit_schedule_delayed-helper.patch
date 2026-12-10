@@ -1,0 +1,50 @@
+From 3c388ec11db1d61a2795241321d80a7dc245105c Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Tue, 2 Jun 2026 09:54:41 +0000
+Subject: [PATCH 3/6] lib-sql: Add sql_commit_schedule_delayed() helper
+
+---
+ src/lib-sql/sql-api.c | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+Index: trixie/src/lib-sql/sql-api.c
+===================================================================
+--- trixie.orig/src/lib-sql/sql-api.c
++++ trixie/src/lib-sql/sql-api.c
+@@ -885,6 +885,19 @@ static void sql_commit_delayed_callback(
+ 	i_free(cb);
+ }
+ 
++static void
++sql_commit_schedule_delayed(struct sql_db *db, const char *error,
++			    sql_commit_callback_t *callback, void *context)
++{
++	struct sql_commit_result_delayed *cb = i_new(struct sql_commit_result_delayed, 1);
++	cb->db = db;
++	cb->error = i_strdup(error);
++	cb->callback = callback;
++	cb->context = context;
++	cb->to = timeout_add_short(0, sql_commit_delayed_callback, cb);
++	DLLIST_PREPEND(&db->commit_delayed_list, cb);
++}
++
+ #undef sql_transaction_commit
+ void sql_transaction_commit(struct sql_transaction_context **_ctx,
+ 			    sql_commit_callback_t *callback, void *context)
+@@ -898,15 +911,9 @@ void sql_transaction_commit(struct sql_t
+ 		return;
+ 	}
+ 
+-	struct sql_commit_result_delayed *cb = i_new(struct sql_commit_result_delayed, 1);
+ 	const char *error = NULL;
+ 	ctx->db->v.transaction_commit_s(ctx, &error);
+-	cb->db = db;
+-	cb->error = i_strdup(error);
+-	cb->callback = callback;
+-	cb->context = context;
+-	cb->to = timeout_add_short(0, sql_commit_delayed_callback, cb);
+-	DLLIST_PREPEND(&db->commit_delayed_list, cb);
++	sql_commit_schedule_delayed(db, error, callback, context);
+ }
+ 
+ int sql_transaction_commit_s(struct sql_transaction_context **_ctx,

@@ -1,0 +1,51 @@
+From ff926d0c9288f343d18a3c9ec20cf1e252d52286 Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Fri, 7 Nov 2025 09:21:01 +0200
+Subject: [PATCH] lib-sql: driver-sqlite - Use sqlite3_snprintf() to quote
+ values
+
+This does it the sqlite3 way.
+---
+ src/lib-sql/driver-sqlite.c | 29 +++++------------------------
+ 1 file changed, 5 insertions(+), 24 deletions(-)
+
+Index: trixie/src/lib-sql/driver-sqlite.c
+===================================================================
+--- trixie.orig/src/lib-sql/driver-sqlite.c
++++ trixie/src/lib-sql/driver-sqlite.c
+@@ -225,30 +225,11 @@ static const char *
+ driver_sqlite_escape_string(struct sql_db *_db ATTR_UNUSED,
+ 			    const char *string)
+ {
+-	const char *p;
+-	char *dest, *destbegin;
+-
+-	/* find the first ' */
+-	for (p = string; *p != '\''; p++) {
+-		if (*p == '\0')
+-			return t_strdup_noconst(string);
+-	}
+-
+-	/* @UNSAFE: escape ' with '' */
+-	dest = destbegin = t_buffer_get((p - string) + strlen(string) * 2 + 1);
+-
+-	memcpy(dest, string, p - string);
+-	dest += p - string;
+-
+-	for (; *p != '\0'; p++) {
+-		*dest++ = *p;
+-		if (*p == '\'')
+-			*dest++ = *p;
+-	}
+-	*dest++ = '\0';
+-	t_buffer_alloc(dest - destbegin);
+-
+-	return destbegin;
++	const size_t len = strlen(string) * 2 + 1;
++	char *escaped = t_malloc_no0(len);
++	if (sqlite3_snprintf(len, escaped, "%q", string) == NULL)
++		i_unreached();
++	return escaped;
+ }
+ 
+ static const char *

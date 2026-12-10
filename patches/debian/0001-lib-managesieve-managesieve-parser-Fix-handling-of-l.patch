@@ -1,0 +1,30 @@
+From b949a172750084895a9b6e8317787a2229f6a8f0 Mon Sep 17 00:00:00 2001
+From: Stephan Bosch <stephan.bosch@open-xchange.com>
+Date: Sat, 11 Apr 2026 14:12:08 +0200
+Subject: [PATCH 1/2] lib-managesieve: managesieve-parser - Fix handling of
+ lone CR character
+
+---
+ src/lib-managesieve/managesieve-parser.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+Index: trixie/pigeonhole/src/lib-managesieve/managesieve-parser.c
+===================================================================
+--- trixie.orig/pigeonhole/src/lib-managesieve/managesieve-parser.c
++++ trixie/pigeonhole/src/lib-managesieve/managesieve-parser.c
+@@ -441,6 +441,15 @@ static bool managesieve_parser_read_arg(
+ 
+ 		switch (data[0]) {
+ 		case '\r':
++			if (data_size == 1) {
++				/* Wait for LF */
++				return FALSE;
++			}
++			if (data[1] != '\n') {
++				parser->error = "CR sent without LF";
++				return FALSE;
++			}
++			/* Fall through */
+ 		case '\n':
+ 			/* Unexpected end of line */
+ 			parser->eol = TRUE;

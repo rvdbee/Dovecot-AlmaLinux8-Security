@@ -1,0 +1,305 @@
+From d7a040f5b0230368dd97112daf7a710446fdfd16 Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Thu, 21 May 2026 11:00:56 +0300
+Subject: [PATCH 4/6] lib-var-expand: Change escape func signature to return
+ int with error_r
+
+Wire error propagation in var_expand_program_execute_one_real() so a
+failing escape function causes the expansion to return -1.
+
+Update all implementations (passdb-sql, userdb-sql, db-ldap, dict-ldap,
+auth-request-var-expand) and replace the unsafe auth_request_escape_func_t
+cast in auth-request-var-expand.c with a proper bridge wrapper.
+---
+ src/auth/auth-request-var-expand.c      | 13 +++++++++++--
+ src/auth/db-ldap.c                      | 12 ++++++++----
+ src/auth/db-ldap.h                      |  4 ++--
+ src/auth/passdb-sql.c                   |  6 ++++--
+ src/auth/test-auth-request-var-expand.c | 16 ++++++++++++----
+ src/auth/test-ldap.c                    |  5 +++--
+ src/auth/userdb-sql.c                   |  6 ++++--
+ src/lib-dict-backend/dict-ldap.c        |  6 ++++--
+ src/lib-var-expand/expansion-filter.c   |  7 +++++--
+ src/lib-var-expand/expansion-program.c  | 11 +++++++----
+ src/lib-var-expand/test-var-expand.c    |  6 ++++--
+ src/lib-var-expand/var-expand.h         |  7 ++++---
+ 12 files changed, 68 insertions(+), 31 deletions(-)
+
+Index: trixie/src/auth/auth-request-var-expand.c
+===================================================================
+--- trixie.orig/src/auth/auth-request-var-expand.c
++++ trixie/src/auth/auth-request-var-expand.c
+@@ -55,6 +55,15 @@ escape_none(const char *string,
+ 	return string;
+ }
+ 
++static int
++auth_request_escape_wrapper(const char *input, const char **output_r,
++			    void *context, const char **error_r ATTR_UNUSED)
++{
++	const struct auth_request_var_expand_ctx *ctx = context;
++	*output_r = ctx->escape_func(input, ctx->auth_request);
++	return 0;
++}
++
+ const char *
+ auth_request_str_escape(const char *string,
+ 			const struct auth_request *request ATTR_UNUSED)
+@@ -242,9 +251,9 @@ int auth_request_var_expand_with_table(s
+ 	const struct var_expand_params params = {
+ 		.table = table,
+ 		.providers = auth_request_var_expand_providers,
+-		.escape_func = (var_expand_escape_func_t *)ctx.escape_func,
++		.escape_func = auth_request_escape_wrapper,
+ 		.context = &ctx,
+-		.escape_context = (void *)auth_request,
++		.escape_context = &ctx,
+ 		.event = auth_request->event,
+ 	};
+ 
+Index: trixie/src/auth/db-ldap.c
+===================================================================
+--- trixie.orig/src/auth/db-ldap.c
++++ trixie/src/auth/db-ldap.c
+@@ -1138,7 +1138,8 @@ void db_ldap_get_attribute_names(pool_t
+ 		*sensitive_r = array_front(&sensitive_attr_names);
+ }
+ 
+-const char *ldap_escape(const char *input, void *context ATTR_UNUSED)
++int ldap_escape(const char *input, const char **output_r,
++		void *context ATTR_UNUSED, const char **error_r ATTR_UNUSED)
+ {
+ 	/* This function escapes both LDAP filters and LDAP DNs. This works,
+ 	   because both allow using the method of escaping any characters.
+@@ -1195,8 +1196,10 @@ const char *ldap_escape(const char *inpu
+ 			   (required by DN) */
+ 			if (pos > 0 && input[pos - 1] == ' ')
+ 				pos--;
+-			else
+-				return input;
++			else {
++				*output_r = input;
++				return 0;
++			}
+ 		}
+ 	}
+ 
+@@ -1211,7 +1214,8 @@ const char *ldap_escape(const char *inpu
+ 			pos--;
+ 	} while (pos < input_len);
+ 	str_append_data(str, input, pos);
+-	return str_c(str);
++	*output_r = str_c(str);
++	return 0;
+ }
+ 
+ static bool
+Index: trixie/src/auth/db-ldap.h
+===================================================================
+--- trixie.orig/src/auth/db-ldap.h
++++ trixie/src/auth/db-ldap.h
+@@ -169,8 +169,8 @@ void db_ldap_connect_delayed(struct ldap
+ 
+ void db_ldap_enable_input(struct ldap_connection *conn, bool enable);
+ 
+-const char *ldap_dn_escape(const char *str, void *context);
+-const char *ldap_escape(const char *str, void *context);
++int ldap_dn_escape(const char *str, const char **output_r, void *context, const char **error_r);
++int ldap_escape(const char *str, const char **output_r, void *context, const char **error_r);
+ const char *ldap_get_error(struct ldap_connection *conn);
+ 
+ struct db_ldap_result_iterate_context *
+Index: trixie/src/auth/passdb-sql.c
+===================================================================
+--- trixie.orig/src/auth/passdb-sql.c
++++ trixie/src/auth/passdb-sql.c
+@@ -167,10 +167,12 @@ static void sql_query_callback(struct sq
+ 	auth_request_unref(&auth_request);
+ }
+ 
+-static const char *passdb_sql_escape(const char *str, void *context)
++static int passdb_sql_escape(const char *str, const char **output_r,
++			     void *context, const char **error_r ATTR_UNUSED)
+ {
+ 	struct sql_db *db = context;
+-	return sql_escape_string(db, str);
++	*output_r = sql_escape_string(db, str);
++	return 0;
+ }
+ 
+ static void sql_lookup_pass(struct passdb_sql_request *sql_request)
+Index: trixie/src/auth/test-auth-request-var-expand.c
+===================================================================
+--- trixie.orig/src/auth/test-auth-request-var-expand.c
++++ trixie/src/auth/test-auth-request-var-expand.c
+@@ -70,6 +70,14 @@ test_escape(const char *string, const st
+ 	return dest;
+ }
+ 
++static int
++test_escape_varexpand(const char *string, const char **output_r,
++		      void *context, const char **error_r ATTR_UNUSED)
++{
++	*output_r = test_escape(string, context);
++	return 0;
++}
++
+ static bool test_empty_request(string_t *str, const char *input)
+ {
+ 	const struct var_expand_params params = {
+@@ -102,7 +110,7 @@ static void test_auth_request_var_expand
+ 
+ 	const struct var_expand_params params = {
+ 		.table = auth_request_get_var_expand_table(&test_request),
+-		.escape_func = (var_expand_escape_func_t *)test_escape,
++		.escape_func = test_escape_varexpand,
+ 		.escape_context = &test_request,
+ 	};
+ 
+@@ -129,7 +137,7 @@ static void test_auth_request_var_expand
+ 
+ 	struct var_expand_params params = {
+ 		.table = auth_request_get_var_expand_table(&test_request),
+-		.escape_func = (var_expand_escape_func_t *)test_escape,
++		.escape_func = test_escape_varexpand,
+ 		.escape_context = &test_request
+ 	};
+ 	test_assert(var_expand(str, test_input, &params, &error) == 0);
+@@ -169,7 +177,7 @@ static void test_auth_request_var_expand
+ 
+ 	const struct var_expand_params params = {
+ 		.table = auth_request_get_var_expand_table(&test_request),
+-		.escape_func = (var_expand_escape_func_t *)test_escape,
++		.escape_func = test_escape_varexpand,
+ 		.escape_context = &test_request,
+ 	};
+ 
+@@ -200,7 +208,7 @@ static void test_auth_request_var_expand
+ 		test_request.fields.user = t_strdup_noconst(tests[i].username);
+ 		const struct var_expand_params params = {
+ 			.table = auth_request_get_var_expand_table(&test_request),
+-			.escape_func = (var_expand_escape_func_t *)test_escape,
++			.escape_func = test_escape_varexpand,
+ 			.escape_context = &test_request,
+ 		};
+ 		str_truncate(str, 0);
+Index: trixie/src/auth/test-ldap.c
+===================================================================
+--- trixie.orig/src/auth/test-ldap.c
++++ trixie/src/auth/test-ldap.c
+@@ -25,8 +25,9 @@ static void test_ldap_escape(void)
+ 	};
+ 	test_begin("ldap_escape()");
+ 	for (unsigned int i = 0; i < N_ELEMENTS(tests); i++) {
+-		test_assert_strcmp_idx(ldap_escape(tests[i].input, NULL),
+-				       tests[i].output, i);
++		const char *output, *error;
++		test_assert(ldap_escape(tests[i].input, &output, NULL, &error) == 0);
++		test_assert_strcmp_idx(output, tests[i].output, i);
+ 	}
+ 	test_end();
+ }
+Index: trixie/src/auth/userdb-sql.c
+===================================================================
+--- trixie.orig/src/auth/userdb-sql.c
++++ trixie/src/auth/userdb-sql.c
+@@ -112,10 +112,12 @@ static void sql_query_callback(struct sq
+ 	i_free(sql_request);
+ }
+ 
+-static const char *userdb_sql_escape(const char *str, void *context)
++static int userdb_sql_escape(const char *str, const char **output_r,
++			     void *context, const char **error_r ATTR_UNUSED)
+ {
+ 	struct sql_db *db = context;
+-	return sql_escape_string(db, str);
++	*output_r = sql_escape_string(db, str);
++	return 0;
+ }
+ 
+ static void userdb_sql_lookup(struct auth_request *auth_request,
+Index: trixie/src/lib-dict-backend/dict-ldap.c
+===================================================================
+--- trixie.orig/src/lib-dict-backend/dict-ldap.c
++++ trixie/src/lib-dict-backend/dict-ldap.c
+@@ -139,7 +139,8 @@ int dict_ldap_connect(struct ldap_dict *
+ #define IS_LDAP_ESCAPED_CHAR(c) \
+ 	((((unsigned char)(c)) & 0x80) != 0 || strchr(LDAP_ESCAPE_CHARS, (c)) != NULL)
+ 
+-static const char *ldap_escape(const char *str, void *context ATTR_UNUSED)
++static int ldap_escape(const char *str, const char **output_r,
++		       void *context ATTR_UNUSED, const char **error_r ATTR_UNUSED)
+ {
+ 	string_t *ret = NULL;
+ 
+@@ -154,7 +155,8 @@ static const char *ldap_escape(const cha
+ 			str_append_c(ret, *p);
+ 	}
+ 
+-	return ret == NULL ? str : str_c(ret);
++	*output_r = ret == NULL ? str : str_c(ret);
++	return 0;
+ }
+ 
+ static
+Index: trixie/src/lib-var-expand/expansion-program.c
+===================================================================
+--- trixie.orig/src/lib-var-expand/expansion-program.c
++++ trixie/src/lib-var-expand/expansion-program.c
+@@ -142,9 +142,11 @@ int var_expand_program_execute(string_t
+ 		if (state.transfer_set) {
+ 			if (!program->only_literal && !state.transfer_safe &&
+ 			    params->escape_func != NULL) {
+-				str_append(state.result,
+-					   params->escape_func(str_c(state.transfer),
+-							       params->escape_context));
++				const char *escaped;
++				if (params->escape_func(str_c(state.transfer), &escaped,
++							params->escape_context, error_r) < 0)
++					return -1;
++				str_append(state.result, escaped);
+ 			} else
+ 				str_append_str(state.result, state.transfer);
+ 		} else {
+Index: trixie/src/lib-var-expand/test-var-expand.c
+===================================================================
+--- trixie.orig/src/lib-var-expand/test-var-expand.c
++++ trixie/src/lib-var-expand/test-var-expand.c
+@@ -586,7 +586,8 @@ static void test_var_expand_tables_arr(v
+ 	test_end();
+ }
+ 
+-static const char *test_escape(const char *str, void *context)
++static int test_escape(const char *str, const char **output_r,
++		       void *context, const char **error_r ATTR_UNUSED)
+ {
+ 	const char *escape_chars = context;
+ 	string_t *dest = t_str_new(strlen(str) + 2);
+@@ -601,7 +602,8 @@ static const char *test_escape(const cha
+ 		}
+ 	}
+ 	str_append_c(dest, '\'');
+-	return str_c(dest);
++	*output_r = str_c(dest);
++	return 0;
+ }
+ 
+ static void test_var_expand_escape(void)
+Index: trixie/src/lib-var-expand/var-expand.h
+===================================================================
+--- trixie.orig/src/lib-var-expand/var-expand.h
++++ trixie/src/lib-var-expand/var-expand.h
+@@ -11,9 +11,10 @@
+ */
+ typedef int value_provider_func_t(const char *key, const char **value_r,
+ 				  void *context, const char **error_r);
+-/* Used for escaping values, gets given string to escape and context,
+-   must return escaped string. */
+-typedef const char *var_expand_escape_func_t(const char *str, void *context);
++/* Used for escaping values. On success sets output_r and returns 0.
++   On failure sets error_r and returns -1. */
++typedef int var_expand_escape_func_t(const char *input, const char **output_r,
++				     void *context, const char **error_r);
+ 
+ struct var_expand_parser_state;
+ struct var_expand_program;
