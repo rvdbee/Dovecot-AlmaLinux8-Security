@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Haalt het Debian-bronpakket op en verifieert de volledige vertrouwensketen:
+#   Debian archive keyring -> InRelease (OpenPGP) -> Sources (SHA256)
+#   -> .dsc (SHA256 + OpenPGP-handtekening uploader) -> tarballs (SHA256).
+# Draait in een officiële debian:trixie-container (vastgezet op digest).
+# Gebruik: debian-source.sh <repo-root> <uitvoermap>
+set -euo pipefail
+ROOT="$(cd "$1" && pwd)"; OUT="$2"
+# shellcheck source=/dev/null
+. "$ROOT/sources/debian.env"
+. "$ROOT/scripts/lib/annotate.sh"
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
+export DEBIAN_FRONTEND=noninteractive
+
+# Alleen bronnen uit het officiële archief; HTTP is hier gebruikelijk voor apt
+# omdat de integriteit via de ondertekende InRelease-bestanden loopt.
+cat >/etc/apt/sources.list.d/deb-src.sources <<'SRC'
+Types: deb-src
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb-src
+URIs: http://deb.debian.org/debian-security
+Suites: trixie-security
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+SRC
+apt-get update -q
+apt-get install -y -q --no-install-recommends dpkg-dev debian-keyring gpgv xz-utils quilt patchutils ca-certificates >/dev/null
+
+{
+  echo "# Debian-bronverificatie"
+  echo
+  echo "Pakket: \`$DEBIAN_SOURCE_PACKAGE\` versie \`$DEBIAN_VERSION\` ($DEBIAN_ADVISORY)"
+  echo
+  echo "## InRelease-handtekeningen"
+  for f in /var/lib/apt/lists/*InRelease; do
+    echo "### $(basename "$f")"
+    echo '```'
+    grep -m1 '^Date:' "$f" || true
+    gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg "$f" 2>&1 | grep -E 'Good signature|using|Signature made' || true
+    echo '```'
+  done
+  echo
+  echo "## Beschikbare versies in de archieven"
+  echo '```'
+  apt-cache showsrc "$DEBIAN_SOURCE_PACKAGE" | grep -E '^(Version|Package):' | paste - - | sort -u
+  echo '```'
+} > "$OUT/verification.md"
+
+mkdir -p "$OUT/dsc"; chown _apt "$OUT/dsc" 2>/dev/null || true
+( cd "$OUT/dsc" && apt-get source -q --download-only "${DEBIAN_SOURCE_PACKAGE}=${DEBIAN_VERSION}" )
+
+DSC="$(ls "$OUT"/dsc/*.dsc)"
+{
+  echo
+  echo "## Handtekening van de uploader op de .dsc"
+  echo '```'
+  gpgv --keyring /usr/share/keyrings/debian-keyring.gpg \
+       --keyring /usr/share/keyrings/debian-maintainers.gpg \
+       --keyring /usr/share/keyrings/debian-nonupload.gpg "$DSC" 2>&1 || { echo "HANDTEKENING ONGELDIG"; exit 1; }
+  echo '```'
+  echo
+  echo "## SHA-256 van de bronbestanden (door apt tegen Sources gecontroleerd)"
+  echo '```'
+  ( cd "$OUT/dsc" && sha256sum ./* )
+  echo '```'
+} >> "$OUT/verification.md"
+
+# Uitpakken met verplichte geldige handtekening.
+( cd "$OUT" && dpkg-source --require-valid-signature -x "$DSC" src >/dev/null )
+cp -a "$OUT/src/debian" "$OUT/debian"
+
+# Overzicht van alle patches met hun herkomstkoppen (DEP-3).
+{
+  echo "# Debian patches (volgorde uit debian/patches/series)"
+  echo
+  n=0
+  while read -r p; do
+    case "$p" in ''|'#'*) continue;; esac
+    n=$((n+1))
+    f="$OUT/debian/patches/$p"
+    echo "## $n. $p"
+    echo '```'
+    # DEP-3 header: alles tot de eerste diff-regel
+    awk '/^(---|diff |Index: )/{exit} {print}' "$f" | head -40
+    echo '```'
+    echo "Bestanden:"
+    lsdiff --strip=1 "$f" | sed 's/^/- /'
+    echo
+  done < "$OUT/debian/patches/series"
+} > "$OUT/patches.md"
+
+head -n 200 "$OUT/debian/changelog" > "$OUT/changelog-head.txt"
+
+annotate notice "Debian series ($DEBIAN_VERSION)" "$(cat "$OUT/debian/patches/series")"
+annotate_file notice "Debian verificatie" "$OUT/verification.md" 30000
+annotate_file notice "Debian changelog (begin)" "$OUT/changelog-head.txt" 60000
+summary < "$OUT/verification.md"
+summary < "$OUT/patches.md"
