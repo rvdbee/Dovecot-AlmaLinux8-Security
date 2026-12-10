@@ -31,8 +31,8 @@
    "component": "core/auth",
    "debian": "deb13u4",
    "omschrijving": "Ongeldige base64 SASL-invoer verbreekt de verbinding van login-proces met auth-server; actieve sessies falen.",
-   "blootstelling_da01": "ja",
-   "toelichting": "Pre-auth via IMAP/POP3/ManageSieve.",
+   "blootstelling_da01": "beperkt",
+   "toelichting": "Pre-auth via IMAP/POP3/ManageSieve. Login-processen draaien standaard in high-security-modus (restart_request_count = 1; op DA01 expliciet voor imap-login, in de DirectAdmin-configuratie voor managesieve-login): één verbinding per proces, zodat alleen de eigen aanmelding van de aanvaller wordt afgebroken. Gedragstest: tests/functional/cve_tests.py.",
    "patches": [
     "debian/CVE-2025-59028.patch"
    ]

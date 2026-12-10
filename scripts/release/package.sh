@@ -39,7 +39,7 @@ python3 -I "$ROOT/scripts/release/report.py" "$ROOT" "$BP" "$TP" "$TV" "$RB" "$P
 cp "$ROOT/docs/cve-matrix.md" "$ROOT/docs/patches.md" "$ROOT/security/cves.json" "$R/"
 cp "$ROOT/patches/series" "$R/patches-series.txt"
 cp "$ROOT/patches/excluded.txt" "$R/patches-uitgesloten.txt"
-for f in toolchain.txt build-packages.tsv configure-summary-core.txt revision.diff dovecot-version.txt \
+for f in toolchain.txt build-packages.tsv configure-summary-core.txt revision.diff dovecot-version.txt test-patches.txt \
          source-verification.md source-sha256sums.txt upstream-version-files.txt compiler-warnings-core.count; do
   [ -f "$BP/$f" ] && cp "$BP/$f" "$R/build/"
 done

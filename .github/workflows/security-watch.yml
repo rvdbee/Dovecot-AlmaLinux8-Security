@@ -1,0 +1,101 @@
+# Periodieke controle op nieuwe beveiligingsinformatie voor Dovecot 2.4.1-4:
+#   - nieuwe Debian-revisies (ondertekende archieven) en open CVE's in trixie
+#   - nieuwe adviezen op dovecot.org/security en nieuwe upstream-releases
+#     (Dovecot en Pigeonhole, CVE's uit NEWS), recente CVE's in de NVD
+#   - wijzigingen in wat DirectAdmin CustomBuild aanbiedt (versies, configuratie)
+#   - het naderende einde van de Debian-ondersteuning voor trixie
+# Een nieuwe Debian-revisie wordt geverifieerd en proefsgewijs op upstream
+# toegepast in een geïsoleerde runner. Er wordt niets vastgelegd of
+# uitgebracht: bevindingen worden GitHub-issues; opnemen gebeurt alleen via
+# een gereviewde pull request (docs/onderhoud.md).
+name: Security-watch
+
+on:
+  schedule:
+    - cron: '23 5 * * 1,4'   # maandag en donderdag 05:23 UTC
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'scripts/watch/**'
+      - 'security/watch-baseline.json'
+      - '.github/workflows/security-watch.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-watch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Bronnen controleren
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    outputs:
+      new_debian_version: ${{ steps.check.outputs.new_debian_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hulpmiddelen (Debian-archief)
+        run: |
+          apt-get update -q >/dev/null
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3 git ca-certificates gpgv >/dev/null
+      - name: Debian-versies via ondertekende archieven
+        run: scripts/watch/debian-versions.sh . out/watch
+      - id: check
+        name: Adviezen, CVE's en upstream-releases
+        run: python3 -I scripts/watch/check.py . out/watch/debian-versions.txt out/watch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watch-check
+          path: out/watch
+          retention-days: 90
+
+  inventory:
+    name: Inventarisatie (eventueel met nieuwe Debian-revisie)
+    needs: detect
+    uses: ./.github/workflows/source-inventory.yml
+    with:
+      debian_version: ${{ needs.detect.outputs.new_debian_version }}
+
+  report:
+    name: Rapport en issues
+    needs: [detect, inventory]
+    if: always() && needs.detect.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: watch-check
+          path: in/check
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: inventory-{compare,directadmin}
+          path: in/inventory
+      - name: Bevindingen samenvoegen; issues alleen vanaf main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CREATE: ${{ github.ref == 'refs/heads/main' && '--create-issues' || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          python3 -I scripts/watch/report.py . in/check in/inventory out/report $CREATE
+          cat out/report/watch-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: watch-report
+          path: out/report
+          retention-days: 90

@@ -1,0 +1,24 @@
+From 83f35e9c196f9ea1622802a5c6a7be053801cf69 Mon Sep 17 00:00:00 2001
+From: Stephan Bosch <stephan.bosch@open-xchange.com>
+Date: Sat, 17 May 2025 20:36:48 +0200
+Subject: [PATCH] tests: plugins: extprograms: Fix filter test involving
+ spamtest extension
+
+The test was still using the old config.
+---
+ tests/plugins/extprograms/filter/execute.svtest | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tests/plugins/extprograms/filter/execute.svtest b/tests/plugins/extprograms/filter/execute.svtest
+index 15fab69c..4fc52e90 100644
+--- a/tests/plugins/extprograms/filter/execute.svtest
++++ b/tests/plugins/extprograms/filter/execute.svtest
+@@ -182,7 +182,7 @@ test "Editheader" {
+ 
+ test_config_set "sieve_spamtest_status_header"
+ 	"X-Spam-Status: [^,]*, score=(-?[[:digit:]]+\\.[[:digit:]]).*";
+-test_config_set "sieve_spamtest_max_value" "10";
++test_config_set "sieve_spamtest_score_max_value" "10";
+ test_config_set "sieve_spamtest_status_type" "score";
+ test_config_reload :extension "spamtest";
+ 

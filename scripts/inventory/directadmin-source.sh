@@ -37,7 +37,7 @@ if [ -n "$COMMIT" ]; then
       echo "- directadmin-binary: sha256 \`$(sha256sum "$DABIN" | cut -d' ' -f1)\`, $(wc -l < "$OUT/directadmin-strings.txt") Dovecot-gerelateerde tekenreeksen" >> "$REPORT"
     fi
     CB="$(find "$OUT/da" -type d -name custombuild | head -1)"
-    echo "- custombuild-map: \`${CB#$OUT/}\`" >> "$REPORT"
+    echo "- custombuild-map: \`${CB#"$OUT"/}\`" >> "$REPORT"
     if [ -n "$CB" ]; then
       mkdir -p "$OUT/custombuild"
       ( cd "$CB" && find . \( -ipath '*dovecot*' -o -ipath '*pigeonhole*' -o -name 'versions*.txt' -o -path ./build -o -name 'options.conf*' -o -ipath '*exim*' -o -ipath '*roundcube*' \) -type f -print0 \

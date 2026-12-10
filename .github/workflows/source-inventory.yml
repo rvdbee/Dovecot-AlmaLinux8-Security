@@ -4,6 +4,15 @@ name: Broninventarisatie
 
 on:
   workflow_dispatch:
+  # Hergebruikt door de Security-watch om een nieuwere Debian-revisie te
+  # verifiëren en proefsgewijs toe te passen (zonder iets vast te leggen).
+  workflow_call:
+    inputs:
+      debian_version:
+        description: 'Te controleren Debian-versie (leeg = sources/debian.env)'
+        type: string
+        required: false
+        default: ''
   push:
     branches: ['claude/**']
     paths:
@@ -16,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: inventory-${{ github.ref }}
+  group: inventory-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,6 +41,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Debian-bron verifiëren en uitpakken
+        env:
+          DEBIAN_VERSION_OVERRIDE: ${{ inputs.debian_version }}
         run: scripts/inventory/debian-source.sh . out/debian
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

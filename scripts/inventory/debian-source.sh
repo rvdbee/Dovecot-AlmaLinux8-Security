@@ -8,6 +8,14 @@ set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; OUT="$2"
 # shellcheck source=/dev/null
 . "$ROOT/sources/debian.env"
+# De Security-watch kan een nieuwere revisie laten verifiëren en proefsgewijs
+# laten toepassen zonder de vastgelegde versie te wijzigen.
+if [ -n "${DEBIAN_VERSION_OVERRIDE:-}" ]; then
+  case "$DEBIAN_VERSION_OVERRIDE" in
+    *[!0-9A-Za-z.+:~-]*) echo "ongeldige versie: $DEBIAN_VERSION_OVERRIDE" >&2; exit 2;;
+  esac
+  DEBIAN_VERSION="$DEBIAN_VERSION_OVERRIDE"; DEBIAN_ADVISORY="(nieuwe revisie, nog niet beoordeeld)"
+fi
 . "$ROOT/scripts/lib/annotate.sh"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 export DEBIAN_FRONTEND=noninteractive

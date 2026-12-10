@@ -226,19 +226,41 @@ def c_thread_refs():
     return (err is not None or dur > 10), "THREAD duurde %.2fs%s" % (dur, " (time-out)" if err else "")
 
 
-@cve(["CVE-2026-33603"], "SASL: niet-base64-invoer wordt geweigerd")
+@cve(["CVE-2025-59028"], "SASL: ongeldige base64 mag de auth-verbinding van het login-proces niet verbreken")
 def c_sasl_base64():
-    s = socket.create_connection((HOST, 993), timeout=15)
+    """Kwetsbaar gedrag: de auth-server verbreekt bij ongeldige base64 in een
+    SASL-vervolgantwoord de verbinding met het login-proces, waardoor andere
+    aanmeldingen via dat proces mislukken. Gecontroleerd door na de ongeldige
+    invoer op dezelfde verbinding opnieuw aan te melden en de logs na te gaan."""
+    before = log_size()
+    s = socket.create_connection((HOST, 993), timeout=20)
     s = ctx().wrap_socket(s)
     f = s.makefile("rb")
     f.readline()
     s.sendall(b"a1 AUTHENTICATE PLAIN\r\n")
     f.readline()
     s.sendall(b"!!!geen-base64!!!\r\n")
-    resp = f.readline()
+    first = f.readline()
+    s.sendall(('a2 LOGIN "%s" "%s"\r\n' % USER).encode())
+    second = b""
+    try:
+        while True:
+            line = f.readline()
+            if not line:
+                break
+            if line.startswith(b"a2 "):
+                second = line
+                break
+    except (socket.timeout, OSError):
+        pass
     s.close()
-    rejected = resp.startswith(b"a1 BAD") or resp.startswith(b"a1 NO")
-    return (not rejected), "antwoord: %r" % resp.strip()[:120]
+    time.sleep(1)
+    lines = new_log_lines(before)
+    disc = [l for l in lines if re.search(r"(?i)disconnected from auth|auth.*(connection|client).*(lost|disconnect)|"
+                                         r"Authentication client .* (broken|sent)", l)]
+    vulnerable = (not second.startswith(b"a2 OK")) or bool(disc) or bool(panics(lines))
+    return vulnerable, "na ongeldige base64: %r; herhaalde login: %r; auth-verbreking in log: %d" % (
+        first.strip()[:80], second.strip()[:80], len(disc))
 
 
 def main():

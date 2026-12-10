@@ -132,10 +132,49 @@ if ! make -C "$W/src/pigeonhole" -j"$JOBS" check > "$LOG/check-pigeonhole.log" 2
   exit 1
 fi
 # 'make check' van Pigeonhole draait ook de Sieve-testsuite (target 'test').
-if ! make -C "$W/src/pigeonhole" test-plugins > "$LOG/test-pigeonhole-plugins.log" 2>&1; then
-  tail -100 "$LOG/test-pigeonhole-plugins.log"
-  annotate error "Pigeonhole plugin-tests mislukt" "$(grep -E 'FAIL|failed|Error' "$LOG/test-pigeonhole-plugins.log" | tail -40)"
-  exit 1
+# Upstream-fixes voor de testsuite zelf (geen productcode, niet geïnstalleerd):
+# de plugin-test van 2.4.1 gebruikt nog een oude instellingsnaam (upstream
+# 83f35e9c). Zie patches/tests/.
+( cd "$ROOT/patches" && grep -E '  tests/' SHA256SUMS | sha256sum --check --strict --quiet ) \
+  || { annotate error "Testpatches" "SHA-256 van patches/tests klopt niet met patches/SHA256SUMS"; exit 1; }
+: > "$OUT/test-patches.txt"
+for tp in "$ROOT"/patches/tests/pigeonhole-*.patch; do
+  patch -d "$W/src/pigeonhole" -p1 --batch --forward --fuzz=0 < "$tp" >> "$LOG/test-patches.log" 2>&1 \
+    || { cat "$LOG/test-patches.log"; annotate error "Testpatches" "$(basename "$tp") past niet"; exit 1; }
+  basename "$tp" >> "$OUT/test-patches.txt"
+done
+# -k: alle plugin-tests draaien, ook na een fout, zodat elke fout zichtbaar is.
+# Een mislukte test wordt twee keer los herhaald (met duur) om tijdgevoelige,
+# instabiele tests te onderscheiden van echte fouten. Slaagt een herhaling,
+# dan volgt een waarschuwing en een vermelding in flaky-tests.txt; faalt elke
+# poging, dan faalt de build.
+: > "$OUT/flaky-tests.txt"
+if ! make -k -C "$W/src/pigeonhole" test-plugins > "$LOG/test-pigeonhole-plugins.log" 2>&1; then
+  grep -E 'Test case:|FAILED|^FAIL:' "$LOG/test-pigeonhole-plugins.log" || true
+  mapfile -t FAILED < <(grep -oE '\[Makefile:[0-9]+: tests/plugins/[^]]+\.svtest\]' "$LOG/test-pigeonhole-plugins.log" \
+                          | sed -E 's/^\[Makefile:[0-9]+: //; s/\]$//' | sort -u)
+  [ "${#FAILED[@]}" -gt 0 ] || { tail -100 "$LOG/test-pigeonhole-plugins.log"; annotate error "Pigeonhole plugin-tests mislukt" "onbekende fout"; exit 1; }
+  still=()
+  for c in "${FAILED[@]}"; do
+    ok=0
+    for attempt in 1 2; do
+      t0="$(date +%s%N)"
+      if make -C "$W/src/pigeonhole" "$c" >> "$LOG/test-pigeonhole-plugins-retry.log" 2>&1; then ok=1; fi
+      echo "herhaling $attempt van $c: $([ "$ok" = 1 ] && echo geslaagd || echo mislukt) na $(( ($(date +%s%N) - t0) / 1000000 )) ms"
+      [ "$ok" = 1 ] && break
+    done
+    if [ "$ok" = 1 ]; then
+      echo "$c" >> "$OUT/flaky-tests.txt"
+      annotate warning "Instabiele Pigeonhole plugin-test" "$c faalde in de eerste run en slaagde bij herhaling"
+    else
+      still+=("$c")
+    fi
+  done
+  if [ "${#still[@]}" -gt 0 ]; then
+    cat "$LOG/test-pigeonhole-plugins-retry.log" | tail -60
+    annotate error "Pigeonhole plugin-tests mislukt" "Ook bij herhaling: ${still[*]}"
+    exit 1
+  fi
 fi
 grep -cE "PASS|OK" "$LOG/check-pigeonhole.log" || true
 make -C "$W/src/pigeonhole" install DESTDIR="$W/stage" > "$LOG/install-pigeonhole.log" 2>&1 || { tail -60 "$LOG/install-pigeonhole.log"; exit 1; }

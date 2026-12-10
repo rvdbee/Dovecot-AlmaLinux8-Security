@@ -1,0 +1,27 @@
+{
+  "beschrijving": "Uitgangspunt voor de workflow Security-watch. Alleen afwijkingen hiervan (en van security/cves.json en sources/debian.env) leiden tot een melding. Bijwerken via een gereviewde pull request nadat een melding is afgehandeld.",
+  "vastgesteld": "2026-12-10",
+  "upstream_tags": {"core": "2.4.5", "pigeonhole": "2.4.5"},
+  "directadmin": {
+    "versions_regels": ["dovecot:2.4.5:"],
+    "configuratie": "directadmin/custombuild-1.717"
+  },
+  "debian_einde_ondersteuning": {
+    "trixie_beveiliging": "2028-08-09",
+    "trixie_lts": "2030-06-30",
+    "bron": "https://endoflife.date/debian (Debian-releasepagina: https://www.debian.org/releases/trixie/)",
+    "waarschuwen_dagen_vooraf": 180
+  },
+  "cve_aliassen": {
+    "CVE-2026-4200": "CVE-2026-42008"
+  },
+  "cve_aliassen_toelichting": "De upstream-NEWS van 2.4.5 noemt het XCLIENT FORWARD-probleem 'CVE-2026-4200'; het advies op dovecot.org/security en Debian gebruiken CVE-2026-42008 (zelfde omschrijving). Vermoedelijk een tikfout in NEWS.",
+  "bekend_niet_van_toepassing": {
+    "toelichting": "Op dovecot.org/security vermeld, opgelost in 2.3.x vóór Dovecot 2.4.0; niet van toepassing op 2.4.1-4.",
+    "cves": ["CVE-2022-30550", "CVE-2020-28200", "CVE-2021-29157", "CVE-2021-33515", "CVE-2020-24386",
+             "CVE-2020-25275", "CVE-2020-12100", "CVE-2020-12673", "CVE-2020-12674", "CVE-2020-10957",
+             "CVE-2020-10958", "CVE-2020-10967", "CVE-2020-7046", "CVE-2020-7957", "CVE-2019-19722",
+             "CVE-2019-11500", "CVE-2019-11494", "CVE-2019-11499", "CVE-2019-10691", "CVE-2019-7524",
+             "CVE-2019-3814"]
+  }
+}
