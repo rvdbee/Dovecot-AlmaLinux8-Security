@@ -23,7 +23,14 @@ if [ -n "$COMMIT" ]; then
   if "${CURL[@]}" -o "$OUT/$FILE" "https://download.directadmin.com/$FILE"; then
     echo "- pakket: \`$FILE\` sha256 \`$(sha256sum "$OUT/$FILE" | cut -d' ' -f1)\`" >> "$REPORT"
     mkdir -p "$OUT/da"
-    tar -xzf "$OUT/$FILE" -C "$OUT/da" --wildcards '*custombuild*' 2>/dev/null || tar -xzf "$OUT/$FILE" -C "$OUT/da"
+    tar -xzf "$OUT/$FILE" -C "$OUT/da"
+    # CustomBuild-logica zit in de directadmin-binary; leg de Dovecot-gerelateerde
+    # tekenreeksen vast (download-URL's, patchnamen, configure-aanroepen).
+    DABIN="$(find "$OUT/da" -maxdepth 2 -type f -name directadmin | head -1)"
+    if [ -n "$DABIN" ]; then
+      strings -n 6 "$DABIN" | grep -iE 'dovecot|pigeonhole|maildirlock|sieve' | grep -vE '^\s*$' | cut -c1-400 | sort -u | head -3000 > "$OUT/directadmin-strings.txt" || true
+      echo "- directadmin-binary: sha256 \`$(sha256sum "$DABIN" | cut -d' ' -f1)\`, $(wc -l < "$OUT/directadmin-strings.txt") Dovecot-gerelateerde tekenreeksen" >> "$REPORT"
+    fi
     CB="$(find "$OUT/da" -type d -name custombuild | head -1)"
     echo "- custombuild-map: \`${CB#$OUT/}\`" >> "$REPORT"
     if [ -n "$CB" ]; then
@@ -90,6 +97,6 @@ done
 summary < "$REPORT"
 cat "$REPORT"
 paths=(report.md)
-for d in custombuild files build-dovecot-function.sh build-dovecot-grep.txt; do [ -e "$OUT/$d" ] && paths+=("$d"); done
+for d in custombuild files directadmin-strings.txt; do [ -e "$OUT/$d" ] && paths+=("$d"); done
 # geen tarballs in de bundel (die zijn identiek gecontroleerd met upstream)
 dump_bundle directadmin "$OUT" --exclude='*.tar.gz' "${paths[@]}"
