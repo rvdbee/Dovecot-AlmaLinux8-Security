@@ -61,11 +61,16 @@ def test(name, area):
     return deco
 
 
-def run(cmd, timeout=60, check=True):
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+def run(cmd, timeout=60, check=True, stderr=True):
+    """Voert een commando uit; stderr wordt standaard meegenomen in de
+    uitvoer (voor foutmeldingen). Met stderr=False alleen stdout, voor
+    waarden die worden vergeleken (doveconf -h)."""
+    p = subprocess.run(cmd, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT if stderr else subprocess.PIPE,
                        timeout=timeout, universal_newlines=True)
     if check and p.returncode != 0:
-        raise AssertionError("commando mislukt (%d): %s\n%s" % (p.returncode, " ".join(cmd), p.stdout))
+        raise AssertionError("commando mislukt (%d): %s\n%s%s" % (
+            p.returncode, " ".join(cmd), p.stdout, "" if stderr else p.stderr))
     return p.stdout
 
 
@@ -111,8 +116,8 @@ def t_config():
     out = run(["doveconf", "-n"])
     # doveconf -n toont alleen afwijkingen van de standaard; de waarden zelf
     # worden daarom met doveconf -h opgevraagd.
-    cache = run(["doveconf", "-h", "auth_cache_size"]).strip()
-    mechs = run(["doveconf", "-h", "auth_mechanisms"]).strip()
+    cache = run(["doveconf", "-h", "auth_cache_size"], stderr=False).strip()
+    mechs = run(["doveconf", "-h", "auth_mechanisms"], stderr=False).strip()
     assert re.match(r"^0( ?[A-Za-z]*)?$", cache), "auth_cache_size = %s" % cache
     assert mechs.split() == ["plain"], "auth_mechanisms = %s" % mechs
     return "doveconf -n OK (%d regels); auth_cache_size = %s, auth_mechanisms = %s" % (
@@ -385,7 +390,7 @@ def t_tls_versions():
     why = m.group(1) if m else "verbinding geweigerd"
     if why == "no protocols available":
         # Client weigerde zelf; dan alleen de serverinstelling aantonen.
-        conf = run(["doveconf", "-h", "ssl_min_protocol"]).strip()
+        conf = run(["doveconf", "-h", "ssl_min_protocol"], stderr=False).strip()
         assert conf in ("TLSv1.2", "TLSv1.3"), conf
         return "TLSv1.2 en TLSv1.3 OK; TLSv1.1 kon client-side niet worden aangeboden, ssl_min_protocol = %s" % conf
     return "TLSv1.1 door de server geweigerd (%s); TLSv1.2 en TLSv1.3 OK, certificaatketen geverifieerd" % why
@@ -536,10 +541,11 @@ def t_doveadm():
 
 @test("Reload en herstart", "service")
 def t_reload_restart():
+    t0 = time.time()
     run(["doveadm", "reload"])
-    time.sleep(2)
-    m = imaps_login("alice")
-    m.logout()
+    if not wait_for(_try_login, 30):
+        raise AssertionError("na reload geen login mogelijk binnen 30 s\n" + service_diag())
+    t_reload = time.time() - t0
     run(["doveadm", "stop"])
 
     assert wait_for(lambda: not dovecot_running(), 15), "dovecot stopt niet"
@@ -548,7 +554,7 @@ def t_reload_restart():
     time.sleep(2)
     m = wait_for(lambda: _try_login(), 15)
     assert m, "na herstart geen login mogelijk"
-    return "reload, stop en start OK"
+    return "reload (login weer mogelijk na %.1f s), stop en start OK" % t_reload
 
 
 def dovecot_running():
@@ -557,6 +563,21 @@ def dovecot_running():
     out = subprocess.run(["ps", "-C", "dovecot", "-o", "stat="], stdout=subprocess.PIPE,
                          universal_newlines=True).stdout
     return any(st and not st.startswith("Z") for st in out.split())
+
+
+def service_diag():
+    """Processen, luisterende sockets en de laatste logregels, voor de
+    foutmelding van een test die op de services wacht."""
+    ps = run(["ps", "-eo", "pid,ppid,stat,etime,args"], check=False)
+    procs = "\n".join(l for l in ps.splitlines()
+                      if re.search(r"dovecot|imap|pop3|auth|lmtp|sieve|anvil|log|config", l))
+    ss = run(["ss", "-ltnp"], check=False)
+    try:
+        with open("/var/log/dovecot.log", encoding="utf-8", errors="replace") as f:
+            tail = "".join(f.readlines()[-30:])
+    except OSError:
+        tail = ""
+    return "--- processen:\n%s\n--- luisteraars:\n%s\n--- dovecot.log:\n%s" % (procs, ss, tail)
 
 
 def _try_login():
@@ -582,6 +603,9 @@ def t_logs_clean():
 
 def main():
     utf8_stdio()
+    # Geen enkele socketbewerking mag onbegrensd wachten (imaplib/poplib/
+    # smtplib in Python 3.6 hebben anders geen time-out).
+    socket.setdefaulttimeout(30)
     outdir = sys.argv[1]
     os.makedirs(outdir, exist_ok=True)
     tests = TESTS

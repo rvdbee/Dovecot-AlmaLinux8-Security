@@ -318,6 +318,7 @@ def c_sasl_base64():
 
 def main():
     utf8_stdio()
+    socket.setdefaulttimeout(60)  # ook voor smtplib.LMTP (Unix-socket)
     outdir, mode = sys.argv[1], sys.argv[2]
     os.makedirs(outdir, exist_ok=True)
     results = []

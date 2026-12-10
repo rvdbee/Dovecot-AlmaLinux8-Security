@@ -20,6 +20,12 @@ getent passwd dovenull >/dev/null || useradd -r -s /sbin/nologin -d /nonexistent
 # 3. Configuratie: standaard DirectAdmin 2.4-configuratie
 rm -rf /etc/dovecot; mkdir -p /etc/dovecot/conf /etc/dovecot/conf.d
 cp "$DA/dovecot/2.4/dovecot.conf" /etc/dovecot/dovecot.conf
+# Alleen voor de test: logbestanden in plaats van syslog (er draait geen
+# syslog in de container). Direct na de versieregels en vóór de
+# DirectAdmin-includes, zodat de protocolfilters van DirectAdmin (lmtp,
+# sieve) hun eigen logbestanden houden en doveconf niet waarschuwt.
+grep -q '^dovecot_storage_version' /etc/dovecot/dovecot.conf
+sed -i "/^dovecot_storage_version/r $ROOT/tests/config/test-logging.conf" /etc/dovecot/dovecot.conf
 cp "$DA"/dovecot/2.4/conf/*.conf /etc/dovecot/conf/
 cp "$DA"/dovecot/2.4/conf.d/*.conf /etc/dovecot/conf.d/
 # ip.conf / ssl.conf worden door DirectAdmin gekozen uit de varianten
@@ -34,7 +40,6 @@ cp /etc/dovecot/conf/ssl-default.conf /etc/dovecot/conf/ssl.conf
 # afzonderlijk en DA01 gebruikt het niet (zie docs). Daarom uitgeschakeld.
 rm -f /etc/dovecot/conf.d/90-fts-xapian.conf
 cp "$ROOT/tests/config/99-da01-security.conf" /etc/dovecot/conf.d/
-cp "$ROOT/tests/config/98-test-logging.conf" /etc/dovecot/conf.d/
 cp "$DA/dovecot/pam.d/dovecot" /etc/pam.d/dovecot
 # De DirectAdmin-PAM-configuratie gebruikt 'include password-auth'. Op een
 # volledige AlmaLinux 8-installatie maakt authselect dat bestand aan; in een

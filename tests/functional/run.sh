@@ -7,6 +7,11 @@ ROOT="$(cd "$1" && pwd)"; STAGE="$2"; MODE="$3"; OUT="$4"
 . "$ROOT/scripts/lib/annotate.sh"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 rc=0
+# Draait dovecot? Een zombie telt niet als actief: in een container zonder
+# init ruimt niemand het beëindigde, gedaemoniseerde masterproces op.
+# pgrep kan in procps-ng 3.3.15 niet op processtatus filteren.
+# shellcheck disable=SC2009
+running() { ps -C dovecot -o stat= 2>/dev/null | grep -qv '^Z'; }
 
 "$ROOT/tests/functional/setup.sh" "$ROOT" "$STAGE" || { annotate error "Testomgeving" "setup.sh mislukt"; exit 1; }
 
@@ -45,22 +50,29 @@ sleep 2
 ss -ltnp > "$OUT/listening.txt"; cat "$OUT/listening.txt"
 echo "::endgroup::"
 
+# Functionele tests. Tegen de referentiebuild alleen ter vergelijking (een
+# fout die in beide builds optreedt, komt niet door de patches); alleen de
+# gepatchte build moet slagen. timeout begrenst een hangende test.
+echo "::group::Functionele tests ($MODE)"
 if [ "$MODE" = patched ]; then
-  echo "::group::Functionele tests"
-  EXPECT_REVISION="$BUILD_REVISION" python3 -I "$ROOT/tests/functional/dovecot_tests.py" "$OUT" || rc=1
-  echo "::endgroup::"
+  EXPECT_REVISION="$BUILD_REVISION" timeout 1200 python3 -I "$ROOT/tests/functional/dovecot_tests.py" "$OUT" || rc=1
+else
+  timeout 1200 python3 -I "$ROOT/tests/functional/dovecot_tests.py" "$OUT" \
+    || annotate notice "Referentiebuild" "functionele test(s) mislukt in de referentiebuild; ter vergelijking, zie functional-results.md"
 fi
+echo "::endgroup::"
 
 echo "::group::CVE-regressietests ($MODE)"
-python3 -I "$ROOT/tests/functional/cve_tests.py" "$OUT" "$MODE" || { [ "$MODE" = patched ] && rc=1; }
+# Een mislukte functionele test kan dovecot gestopt achterlaten.
+if ! running; then
+  annotate warning "Testvolgorde" "dovecot draaide niet meer na de functionele tests; opnieuw gestart"
+  dovecot; for _ in $(seq 1 30); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done; sleep 2
+fi
+timeout 1200 python3 -I "$ROOT/tests/functional/cve_tests.py" "$OUT" "$MODE" || { [ "$MODE" = patched ] && rc=1; }
 echo "::endgroup::"
 
 echo "::group::Afsluiten"
 doveadm stop || true
-# Een zombie telt niet als actief (zie dovecot_running in dovecot_tests.py).
-# pgrep kan in procps-ng 3.3.15 niet op processtatus filteren.
-# shellcheck disable=SC2009
-running() { ps -C dovecot -o stat= 2>/dev/null | grep -qv '^Z'; }
 for _ in $(seq 1 30); do running || break; sleep 0.5; done
 if running; then annotate warning "Shutdown" "dovecot-proces na stop nog actief"; ps -o pid,stat,args -C dovecot; fi
 pkill -9 -f /usr/libexec/dovecot/ 2>/dev/null || true

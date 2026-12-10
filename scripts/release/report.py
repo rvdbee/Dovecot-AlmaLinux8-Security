@@ -69,6 +69,8 @@ excluded = [l for l in read(os.path.join(root, "patches/excluded.txt")).splitlin
 
 func = load_json(os.path.join(tp, "functional-results.json"), [])
 func_fail = [r for r in func if r.get("status") != "PASS"]
+func_v = load_json(os.path.join(tv, "functional-results.json"), [])
+func_v_fail = [r for r in func_v if r.get("status") != "PASS"]
 cve_p = load_json(os.path.join(tp, "cve-results-patched.json"), [])
 cve_v = load_json(os.path.join(tv, "cve-results-vanilla.json"), [])
 vmap = dict((",".join(r["cve"]) + "|" + r["test"], r) for r in cve_v)
@@ -155,6 +157,10 @@ tpatches = [l for l in read(os.path.join(bp, "test-patches.txt")).splitlines() i
 if tpatches:
     w("| Upstream-fixes voor de testsuite (geen productcode) | %s |" % ", ".join("`%s`" % t for t in tpatches))
 w("| Functionele tests (DirectAdmin-configuratie) | %d tests, %d mislukt |" % (len(func), len(func_fail)))
+if func_v:
+    w("| Dezelfde functionele tests tegen de referentiebuild (ter vergelijking) | %d tests, %d mislukt%s |" % (
+        len(func_v), len(func_v_fail),
+        (": " + ", ".join(esc(r["test"]) for r in func_v_fail)) if func_v_fail else ""))
 w("| CVE-regressietests gepatcht | %d tests, %d niet *niet kwetsbaar* |" % (
     len(cve_p), len([r for r in cve_p if r["resultaat"] != "niet kwetsbaar"])))
 w("| CVE-regressietests referentie | %d van %d aantoonbaar kwetsbaar |" % (

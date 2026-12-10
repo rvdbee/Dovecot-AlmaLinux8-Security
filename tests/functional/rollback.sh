@@ -10,6 +10,9 @@ ROOT="$(cd "$1" && pwd)"; VAN="$2"; PAT="$3"; OUT="$4"
 . "$ROOT/scripts/lib/annotate.sh"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 CHK=(python3 -I "$ROOT/tests/functional/rollback_checks.py")
+for t in diff cmp tar ldconfig; do
+  command -v "$t" >/dev/null || { annotate error "Rollback" "hulpmiddel $t ontbreekt"; exit 1; }
+done
 start() { dovecot; for _ in $(seq 1 30); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done; sleep 2; }
 # pgrep kan in procps-ng 3.3.15 niet op processtatus filteren.
 # shellcheck disable=SC2009

@@ -3,6 +3,7 @@
 dovecot_tests.py. Gebruik: rollback_checks.py <fase> (seed|verify)"""
 import importlib.util
 import os
+import socket
 import sys
 
 spec = importlib.util.spec_from_file_location(
@@ -42,6 +43,7 @@ def verify(tags):
 
 
 if __name__ == "__main__":
+    socket.setdefaulttimeout(30)
     phase = sys.argv[1]
     if phase == "seed":
         seed(sys.argv[2])

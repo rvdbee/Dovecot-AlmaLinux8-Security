@@ -113,6 +113,7 @@ jobs:
         timeout-minutes: 50
         run: scripts/ci/install-test-deps.sh . out/test-${{ matrix.mode }}
       - name: Tests uitvoeren
+        timeout-minutes: 30
         run: tests/functional/run.sh "$PWD" out/build/stage.tar.gz "${{ matrix.mode }}" out/test-${{ matrix.mode }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

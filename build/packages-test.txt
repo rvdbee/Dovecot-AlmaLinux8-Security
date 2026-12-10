@@ -8,4 +8,5 @@ util-linux
 zstd
 iproute
 nmap-ncat
+diffutils
 which
