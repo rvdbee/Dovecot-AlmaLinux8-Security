@@ -33,6 +33,32 @@ DirectAdmin-compilatieopties.
   `docs/patches.md`.
 - Wat niet is opgelost of aangetoond: `docs/resterende-risicos.md`.
 
+## Stand van de verificatie (10 december 2026)
+
+| Onderdeel | Resultaat |
+|---|---|
+| Herkomst: Debian-keten, OpenPGP-handtekening upstream, checksums | Geslaagd in elke run |
+| Patches | 166 toegepast zonder fuzz (1 met alleen regelverschuiving) |
+| Gepatchte build en referentiebuild (GCC 8.5.0, AlmaLinux 8) | Geslaagd ([run 48674490804](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48674490804)) |
+| Upstream `make check` Dovecot en Pigeonhole | Geslaagd. Eén Pigeonhole-plugintest faalt in beide builds door een bekende upstream-fout in een plugin die DA01 niet gebruikt |
+| CVE-gedragstests tegen de referentiebuild (zoals DA01 nu draait) | **7 van 8 aantoonbaar kwetsbaar** ([run 48669811446](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48669811446)). De achtste CVE bestaat pas vanaf 2.4.3 |
+| Functionele tests gepatchte build (DirectAdmin-configuratie) | 19 van 22 geslaagd. De andere drie liepen vast op fouten in de testscripts zelf; die zijn hersteld, maar nog niet opnieuw gedraaid |
+| CVE-gedragstests tegen de gepatchte build | **Nog niet gedraaid** |
+| Installatie- en rollbacktest | Installatie en gebruik geslaagd; versie na rollback gelijk aan ervoor. Het script stopte daarna op een ontbrekend hulpprogramma; dat is hersteld, maar de test is nog niet opnieuw gedraaid |
+| Installatie-artifact, SBOM, provenance | Nog niet gemaakt; dat gebeurt alleen als alle bovenstaande controles groen zijn |
+
+Wat de referentiebuild in de CVE-gedragstests deed:
+
+- managesieve-login crashte vóór het inloggen (CVE-2026-33605).
+- Een IMAP-proces probeerde bij `THREAD` 4 GB te reserveren (CVE-2026-40014/40017).
+- `ID` vóór het inloggen kostte kwadratisch CPU: 17 s bij 80.000 parameters (CVE-2026-42391).
+- Een `LIST`-patroon gebruikte langer dan 15 s CPU (CVE-2026-33607).
+- `COMPRESS ZSTD` werd geaccepteerd (CVE-2026-52687).
+- Na ongeldige SASL-invoer was inloggen niet meer mogelijk (CVE-2025-59028).
+- Diep geneste lijsten werden onbegrensd verwerkt (CVE-2026-27857/42006).
+
+De laatste run kon niet starten. GitHub meldde: *"recent account payments have failed or your spending limit needs to be increased"*. Zodra de Actions-facturering van het account in orde is, moet *Build en test* opnieuw draaien. **Installeer niets voordat die run volledig groen is.**
+
 ## Workflows
 
 | Workflow | Doel |

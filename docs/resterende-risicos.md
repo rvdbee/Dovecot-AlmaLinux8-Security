@@ -43,6 +43,11 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 
 ## 3. Grenzen van de tests
 
+- **Stand 10 december 2026:** de CVE-gedragstests tegen de gepatchte build,
+  de afronding van de rollbacktest en het installatie-artifact wachten op
+  een nieuwe CI-run. De laatste run kon niet starten door de facturering
+  van het GitHub-account. Tegen de referentiebuild tonen de tests 7 van de
+  8 kwetsbaarheden aan (zie `README.md`).
 - De CVE-regressietests (`tests/functional/cve_tests.py`) bewijzen per CVE
   één aanvalspad, niet alle varianten. Voor de overige CVE's steunt de status
   op de patch (zie de matrix) en de upstream-unittests.
