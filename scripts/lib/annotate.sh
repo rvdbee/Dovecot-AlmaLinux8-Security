@@ -29,10 +29,12 @@ annotate_file() {
 }
 
 summary() {
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  # Als niet-root-gebruiker is het samenvattingsbestand niet schrijfbaar;
+  # dan alleen naar het log.
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -w "$GITHUB_STEP_SUMMARY" ]; then
     cat >> "$GITHUB_STEP_SUMMARY"
   else
-    cat
+    cat > /dev/null
   fi
 }
 
