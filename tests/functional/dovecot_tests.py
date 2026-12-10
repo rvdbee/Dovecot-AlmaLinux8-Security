@@ -549,7 +549,7 @@ def t_reload_restart():
     run(["doveadm", "stop"])
 
     assert wait_for(lambda: not dovecot_running(), 15), "dovecot stopt niet"
-    run(["dovecot"])
+    start_dovecot()
     assert wait_for(lambda: os.path.exists("/var/run/dovecot/master.pid"), 15)
     time.sleep(2)
     m = wait_for(lambda: _try_login(), 15)
@@ -563,6 +563,19 @@ def dovecot_running():
     out = subprocess.run(["ps", "-C", "dovecot", "-o", "stat="], stdout=subprocess.PIPE,
                          universal_newlines=True).stdout
     return any(st and not st.startswith("Z") for st in out.split())
+
+
+def start_dovecot():
+    """Start dovecot als daemon. Niet via een pipe: het gedaemoniseerde
+    masterproces houdt stderr open (alleen stdin/stdout gaan naar
+    /dev/null), waardoor het wachten op het einde van de uitvoer nooit
+    stopt. Uitvoer gaat daarom naar een bestand."""
+    path = "/var/log/dovecot-start.log"
+    with open(path, "a", encoding="utf-8") as f:
+        rc = subprocess.call(["dovecot"], stdout=f, stderr=f, timeout=60)
+    if rc != 0:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            raise AssertionError("dovecot start niet (%d): %s" % (rc, f.read()[-2000:]))
 
 
 def service_diag():

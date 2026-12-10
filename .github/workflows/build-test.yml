@@ -8,11 +8,14 @@
 #   altijd expliciete menselijke goedkeuring (zie docs/installatie-concept.md).
 name: Build en test
 
+# Pushes naar werkbranches draaien via hun pull request; een losse push-run
+# daarnaast zou dezelfde (betaalde) Actions-minuten dubbel verbruiken.
 on:
   push:
-    branches: ['main', 'claude/**']
+    branches: ['main']
     paths-ignore: ['docs/**', '**.md']
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
