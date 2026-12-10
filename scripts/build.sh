@@ -68,8 +68,12 @@ if [ "$MODE" = patched ]; then
   # Verschillende Debian-patches voegen bronbestanden toe (Makefile.am).
   # Debian genereert daarom ook opnieuw (dh_autoreconf); wij doen hetzelfde
   # met de autotools van AlmaLinux 8.
-  ( cd "$W/src" && ./autogen.sh ) > "$LOG/autogen-core.log" 2>&1 || { tail -50 "$LOG/autogen-core.log"; exit 1; }
-  ( cd "$W/src/pigeonhole" && ./autogen.sh ) > "$LOG/autogen-pigeonhole.log" 2>&1 || { tail -50 "$LOG/autogen-pigeonhole.log"; exit 1; }
+  # Releasetarballs bevatten geen autogen.sh; we doen wat autogen.sh doet.
+  for d in "$W/src" "$W/src/pigeonhole"; do
+    n="$(basename "$d")"
+    [ -f "$d/build-aux/config.rpath" ] || cp /usr/share/gettext/config.rpath "$d/build-aux/"
+    ( cd "$d" && autoreconf -vif ) > "$LOG/autoreconf-$n.log" 2>&1 || { tail -60 "$LOG/autoreconf-$n.log"; exit 1; }
+  done
   endstep
 fi
 
