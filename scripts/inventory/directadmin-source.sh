@@ -28,7 +28,9 @@ if [ -n "$COMMIT" ]; then
     # tekenreeksen vast (download-URL's, patchnamen, configure-aanroepen).
     DABIN="$(find "$OUT/da" -maxdepth 2 -type f -name directadmin | head -1)"
     if [ -n "$DABIN" ]; then
-      strings -n 6 "$DABIN" | grep -iE 'dovecot|pigeonhole|maildirlock|sieve' | grep -vE '^\s*$' | cut -c1-400 | sort -u | head -3000 > "$OUT/directadmin-strings.txt" || true
+      # Go-binaries plakken tekenreeksen aaneen; neem daarom vaste context rond elke treffer.
+      LC_ALL=C grep -aoE '[[:print:]]{0,240}([Dd]ovecot|[Pp]igeonhole|maildirlock|managesieve|custom_versions)[[:print:]]{0,240}' "$DABIN" \
+        | sort -u | head -5000 > "$OUT/directadmin-strings.txt" || true
       echo "- directadmin-binary: sha256 \`$(sha256sum "$DABIN" | cut -d' ' -f1)\`, $(wc -l < "$OUT/directadmin-strings.txt") Dovecot-gerelateerde tekenreeksen" >> "$REPORT"
     fi
     CB="$(find "$OUT/da" -type d -name custombuild | head -1)"
