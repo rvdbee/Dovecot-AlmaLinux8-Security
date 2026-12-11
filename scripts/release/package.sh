@@ -28,9 +28,13 @@ ART="dovecot-${DOVECOT_VERSION}-${BUILD_REVISION}-el8.x86_64"
 rm -rf "$OUT"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 
-# 1. De build moet de gepatchte build zijn met de verwachte revisie.
-grep -q "+${BUILD_REVISION}" "$BP/dovecot-version.txt" \
-  || { annotate error "Artifact" "build-uitvoer heeft niet revisie ${BUILD_REVISION}"; exit 1; }
+# 1. De build moet de gepatchte build zijn met de verwachte revisie: zowel
+#    volgens de build-job als volgens de geïnstalleerde binary in de testjob.
+for f in "$BP/dovecot-version.txt" "$TP/dovecot-version.txt"; do
+  grep -q "+${BUILD_REVISION}" "$f" 2>/dev/null || {
+    annotate error "Artifact" "$(basename "$(dirname "$f")"): versie-uitvoer mist revisie ${BUILD_REVISION}: $(head -c 200 "$f" 2>/dev/null)"
+    exit 1; }
+done
 
 # 2. Rapporten verzamelen.
 R="$OUT/reports"; mkdir -p "$R/build" "$R/tests" "$R/rollback" "$R/herkomst"

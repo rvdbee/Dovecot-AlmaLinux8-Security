@@ -197,8 +197,15 @@ step "Staging-boom en manifest"
 rm -rf "$W/stage/etc"
 ( cd "$W/stage" && find . -type f -o -type l | LC_ALL=C sort ) > "$OUT/file-list.txt"
 ( cd "$W/stage" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum ) > "$OUT/file-sha256sums.txt"
-"$W/stage/usr/sbin/dovecot" --version > "$OUT/dovecot-version.txt" 2>&1 || true
+# De binary in de staging-boom vindt libdovecot.so.0 niet via zijn RPATH
+# (/usr/lib64/dovecot bestaat in de buildcontainer niet); geef de map mee.
+libdir="$(dirname "$(find "$W/stage" -name 'libdovecot.so.0' -print -quit)")"
+LD_LIBRARY_PATH="$libdir" "$W/stage/usr/sbin/dovecot" --version > "$OUT/dovecot-version.txt" 2>&1 \
+  || { cat "$OUT/dovecot-version.txt"; annotate error "Build" "dovecot --version faalt in de staging-boom"; exit 1; }
 cat "$OUT/dovecot-version.txt"
+if [ "$MODE" = patched ] && ! grep -q "+${BUILD_REVISION}" "$OUT/dovecot-version.txt"; then
+  annotate error "Build" "versie-uitvoer mist de revisie ${BUILD_REVISION}"; exit 1
+fi
 tar -C "$W" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" \
     -cf - stage | gzip -n -9 > "$OUT/stage.tar.gz"
 endstep
