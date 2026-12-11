@@ -14,6 +14,17 @@ controleren is, staat dat hieronder expliciet.
 
 Details en checksums: `docs/herkomst-en-verificatie.md`.
 
+Alleen voor de tests in de tijdelijke VM's (komen niet in het artifact):
+
+| Bron | Controle |
+|---|---|
+| AlmaLinux 8 GenericCloud-image (`tests/vm/versions.env`) | `CHECKSUM` met OpenPGP-handtekening van de AlmaLinux 8-sleutel (vingerafdruk vastgezet) en daarnaast de vastgezette SHA-256 van het image |
+| Exim 4.100.3 (bron) | OpenPGP-handtekening van de Exim-onderhouders (sleutel-ID vastgezet) en vastgezette SHA-256 |
+| Roundcube 1.7.7 (complete-tarball) | OpenPGP-handtekening "Roundcube Developers" (sleutel-ID vastgezet) en vastgezette SHA-256 |
+| PHP, MariaDB, httpd en overige RPM's in de VM | Officiële AlmaLinux 8-repositories met `gpgcheck=1` (gecontroleerd vóór de installatie) |
+| Container-images voor de belastingtest en de ABI-controle | Hetzelfde vastgezette `almalinux`-digest als de build |
+| QEMU, libabigail (`abidiff`) en GnuPG op de runner | Ubuntu-archief via `apt` (ondertekende archiefmetadata) |
+
 ## 2. Bouwomgeving
 
 - Containers vastgezet op digest: `almalinux@sha256:768bedc3…0342` (build,
@@ -37,7 +48,8 @@ Details en checksums: `docs/herkomst-en-verificatie.md`.
 | Maatregel | Invulling |
 |---|---|
 | Alleen tijdelijke GitHub-hosted runners | `ubuntu-24.04`; geen self-hosted runners |
-| Minimale rechten | Standaard `contents: read`. Alleen de optionele attestatiejob krijgt `id-token: write` + `attestations: write`; alleen de rapportjob van de Security-watch krijgt `issues: write`. |
+| Minimale rechten | Standaard `contents: read`. De jobs die build-artifacts van een eerdere run kunnen hergebruiken (artifact, VM-tests, ABI, belasting) krijgen daarnaast alleen `actions: read`. Alleen de optionele attestatiejob krijgt `id-token: write` + `attestations: write`; alleen de rapportjob van de Security-watch krijgt `issues: write`. |
+| Pull requests van buiten | Draaien met het leestoken van `pull_request`, zonder secrets en zonder schrijfrechten; de attestatiejob draait nooit bij een pull request. Een release voor productie is altijd een handmatige stap van de eigenaar. |
 | Geen secrets | Er worden geen secrets gebruikt; `persist-credentials: false` bij elke checkout. |
 | Geen onvertrouwde triggers | Geen `pull_request_target`; geen `workflow_run`. |
 | Actions vastgezet op commit-SHA | zie tabel hieronder |
@@ -133,7 +145,10 @@ te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
   op uit het officiële pakket en controleert de SHA-256 van het pakket en van
   elk bestand (`directadmin/pin.env`, `directadmin/SHA256SUMS`);
 - worden ze nooit als workflow-artifact geüpload en komt hun inhoud niet in
-  de logs; de broninventarisatie deelt alleen versieregels en checksums;
+  de logs; de broninventarisatie deelt alleen versieregels en checksums. De
+  VM-integratietest gebruikt de Exim-configuratie en de Exim-`Makefile` uit
+  hetzelfde pakket binnen de tijdelijke VM en logt alleen bestandsnamen,
+  checksums en de afwijkingen die de test bewust maakt;
 - bevat het binaire installatie-artifact wel het effect van
   `dovecot-log-pid.patch` (één regel: `LOG_PID` bij syslog), net als elke
   build die CustomBuild zelf maakt. Het CustomBuild-bronpakket in het

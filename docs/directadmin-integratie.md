@@ -26,7 +26,10 @@ Welke DirectAdmin-patches bij 2.4.1-4 horen:
 - `dovecot-maildirlock.patch`: wijzigt `src/util/maildirlock.c`, dat in Dovecot 2.4
   niet meer bestaat. Het hoort bij DirectAdmins **losse** `maildirlock`-tool die
   tegen de geïnstalleerde Dovecot wordt gebouwd. Niet van toepassing op deze
-  build; omdat versie, sonames en ABI gelijk blijven, blijft die tool werken.
+  build. Versie, sonames en ABI-versie blijven gelijk, maar de indeling van
+  enkele structuren verandert (`docs/productie-gereedheid.md` §7). De tool
+  gebruikt alleen de dotlock-functies van `libdovecot`; dat die blijven
+  werken is aannemelijk maar niet getest.
 - `dovecot-2.4.2-min-lua-version.patch`: patcht de gegenereerde `configure` van
   2.4.2+ (Lua ≥ 5.3). Niet van toepassing op 2.4.1-4, en Lua staat uit.
 
@@ -43,26 +46,24 @@ Welke DirectAdmin-patches bij 2.4.1-4 horen:
 
 ### Variant A (aanbevolen om mee te starten): installatie naast CustomBuild, met bewaking
 
-1. Installeer het artifact zoals CustomBuild dat zelf doet (`make install` over
-   `/usr`), zie `docs/installatie-concept.md`. Configuratie, systemd-unit en
-   PAM-bestand van DirectAdmin blijven ongemoeid.
+1. Installeer het artifact met `deploy/install-da8-security.sh`
+   (`deploy/LEESMIJ.md`). Configuratie, systemd-unit en PAM-bestand van
+   DirectAdmin blijven ongemoeid.
 2. Laat `versions.txt`/CustomBuild **ongewijzigd** zodat officiële updates niet
    worden geblokkeerd.
-3. Plaats een eenvoudige controle (cron, dagelijks) die waarschuwt als
-   `dovecot --version` niet langer `+da8-security` bevat. Voorbeeld (concept,
-   nog niet geïnstalleerd):
+3. Stel de bewaking in: `monitor-da8-security.sh` (wordt bij de installatie
+   in `/var/lib/da8-security/deploy/` gezet), dagelijks via cron met
+   `--quiet --syslog`. Het script meldt:
+   - een overschreven build (exitcode 4);
+   - gewijzigde bestanden;
+   - een nieuwe officiële Dovecot-versie in CustomBuild;
+   - een vastgezette `dovecot` in `custom_versions.txt`;
+   - een lopende CustomBuild-build.
 
-   ```sh
-   #!/bin/sh
-   # /etc/cron.daily/dovecot-da8-check (concept)
-   v="$(/usr/sbin/dovecot --version 2>/dev/null)"
-   case "$v" in
-     *+da8-security*) exit 0 ;;
-     2.4.1-4*) echo "WAARSCHUWING: ongepatchte Dovecot $v actief op $(hostname)" ;;
-     *) echo "Info: Dovecot $v actief op $(hostname) (niet de da8-build)" ;;
-   esac
-   ```
-   De uitvoer gaat via cron naar de beheerder.
+   Het script verandert niets aan CustomBuild. De cronregel staat in
+   `deploy/LEESMIJ.md`; de installatie maakt die niet zelf aan. In de VM is
+   getest dat een nagebootste `da build dovecot` (ongepatchte build
+   eroverheen, herstart) gemeld wordt, ook in syslog.
 4. Draai op DA01 geen `da build dovecot` zonder eerst deze documentatie te
    raadplegen (opnemen in het beheerdershandboek).
 
@@ -124,9 +125,11 @@ Een officiële versie is geschikt zodra:
 
 Overstappen (concept):
 
-1. Back-up maken zoals in `docs/installatie-concept.md` stap 2.
+1. Back-up maken (de back-up van de da8-installatie staat in
+   `/var/lib/da8-security/backup-<id>/`; maak daarnaast een eigen back-up).
 2. Eventuele pin `dovecot:...` uit `custom_versions.txt` verwijderen en
    eventueel vervangen cachebestanden terugzetten/verwijderen.
 3. `da build update_versions` of `da build dovecot`; daarna `da build dovecot_conf`.
 4. Controleren: `dovecot --version` toont de officiële versie zonder `+da8`.
-5. De dagelijkse controle uit variant A verwijderen of aanpassen.
+5. De cronregel voor `monitor-da8-security.sh` verwijderen. Daarna mag
+   `/var/lib/da8-security` weg.

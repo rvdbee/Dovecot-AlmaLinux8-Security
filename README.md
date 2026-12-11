@@ -12,8 +12,11 @@ vervangen.
 >
 > **Niets installeren zonder expliciete toestemming.** Er is geen
 > automatische deployment en deze repository maakt geen verbinding met een
-> productieserver. Installatie gebeurt handmatig, eerst op een testserver,
-> volgens `docs/installatie-concept.md`.
+> productieserver. Er is ook geen DirectAdmin-testserver: de integratie is
+> in tijdelijke CI-VM's getest. Dat is geen volledige vervanging. Wat wel en
+> niet is aangetoond, en de GO/NO-GO-criteria, staan in
+> `docs/productie-gereedheid.md`. Installeren gaat alleen met de scripts in
+> `deploy/` (`deploy/LEESMIJ.md`) en alleen na toestemming van de eigenaar.
 
 ## Waarom
 
@@ -62,15 +65,15 @@ deed:
 | CVE-2025-59028 | Ongeldige SASL-invoer verbreekt de verbinding met het auth-proces | Nette foutmelding; inloggen blijft werken |
 | CVE-2026-27857/42006 | Diep geneste lijsten worden onbegrensd verwerkt | Begrensd: `Too many '('` |
 
-**Installeer niets op DA01** zonder expliciete toestemming van de eigenaar en
-zonder dat de volledige integratie eerst op een testserver met DirectAdmin is
-gevalideerd (zie `docs/installatie-concept.md`).
+**Installeer niets op DA01** zonder expliciete toestemming van de eigenaar.
+Er is geen testserver met DirectAdmin; de vervangende tests in CI en de
+grenzen daarvan staan in `docs/productie-gereedheid.md`.
 
 ## Workflows
 
 | Workflow | Doel |
 |---|---|
-| **Build en test** (`build-test.yml`) | Herkomst van de patches bewijzen; gepatchte build en referentiebuild (zoals nu op de server) compileren met GCC 8.5 in `almalinux:8`; upstream-unittests en Sieve-testsuite; functionele tests met de DirectAdmin-configuratie; CVE-regressietests (referentie vs. gepatcht); installatie- en rollbacktest; installatie-artifact met SBOM, provenance en checksums. |
+| **Build en test** (`build-test.yml`) | Herkomst van de patches bewijzen; gepatchte build en referentiebuild (zoals nu op de server) compileren met GCC 8.5 in `almalinux:8`; upstream-unittests en Sieve-testsuite; functionele tests met de DirectAdmin-configuratie; CVE-regressietests (referentie vs. gepatcht); installatie- en rollbacktest; eenheidstests van de deploy-scripts; geheimen-scan; installatie-artifact; in een AlmaLinux 8-VM (KVM, systemd): installatie, rollback en foutscenario's met de echte scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB; belasting- en stabiliteitstest; ABI-vergelijking (abidiff); oplevering met SBOM, provenance, checksums en (op `main`) attestatie. Handmatig te starten met `hergebruik_run` om alleen de tests opnieuw te draaien met de builds van een eerdere run. |
 | **Broninventarisatie** (`source-inventory.yml`) | Debian-bron, upstream-tarballs en DirectAdmin CustomBuild ophalen en cryptografisch verifiëren; Debian-reeks proefsgewijs toepassen. |
 | **Security-watch** (`security-watch.yml`) | Twee keer per week: nieuwe Debian-revisies, adviezen, upstream-releases, CVE's, wijzigingen bij DirectAdmin en het einde van de Debian-ondersteuning. Maakt GitHub-issues; neemt zelf niets op. |
 
@@ -87,13 +90,17 @@ build/               build.env (revisie, image, configure-opties) en pakketlijst
 directadmin/         vastgezette DirectAdmin-versie en checksums; de bestanden zelf worden
                      tijdens build en test uit het officiële pakket gehaald (licentie)
 scripts/             ophalen/verifiëren, patches, build, inventaris, rapportage, watch
-tests/               functionele tests, CVE-regressietests, rollbacktest
+deploy/              preflight-, installatie-, rollback- en bewakingsscripts (Python 3.6, zit in het artifact)
+tests/               functional/ (functioneel, CVE), deploy/ (eenheidstests), vm/ (VM-scenario's en
+                     integratie), load/ (belasting), abi/ (abidiff)
 security/            cves.json (CVE-data), patch-upstream-match.json, watch-baseline.json
 docs/                documentatie (zie hieronder)
 ```
 
 ## Documentatie
 
+- `docs/productie-gereedheid.md`: wat is getest, wat niet, risico's en GO/NO-GO-criteria
+- `deploy/LEESMIJ.md`: preflight, installatie, rollback en bewaking voor de beheerder
 - `docs/cve-matrix.md`, `docs/patches.md`: CVE's en patches (gegenereerd)
 - `docs/resterende-risicos.md`: wat nog openstaat
 - `docs/herkomst-en-verificatie.md`, `docs/supply-chain.md`: bronnen, vertrouwensketen, CI-beveiliging
