@@ -294,7 +294,22 @@ def f_rc_login():
     return "ingelogd (%s)" % final.split("?", 1)[-1][:60]
 
 
-@flow("roundcube-verzenden", "Roundcube: versturen via Exim (SMTP-authenticatie) naar een andere mailbox")
+ROUTER_TRACE = re.compile(r'-+> ([A-Za-z0-9_]+) router <-+|([A-Za-z0-9_]+) router (skipped: [a-z_ ]+|declined|'
+                          r'passed|forced address failure)')
+
+
+def router_trace(args):
+    """Welke routers Exim probeert en waarom ze afvallen: alleen router-namen
+    en de vaste redenen van Exim uit de debuguitvoer, geen expansies."""
+    rcode, o = sh(["/usr/sbin/exim", "-d+route"] + args)
+    steps = []
+    for line in o.splitlines():
+        m = ROUTER_TRACE.search(line)
+        if m:
+            steps.append(m.group(1) + ":" if m.group(1) else "%s %s" % (m.group(2), m.group(3).strip()))
+    return " ".join(steps)[:700]
+
+
 def submission_diag(rcpt="bob@example.test", user="alice"):
     """Na een geweigerde ontvanger bij het verzenden: routering per context
     (alleen router- en transportnamen) en een directe inzending op poort 587."""
@@ -306,6 +321,8 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
         rcode, o = sh(["/usr/sbin/exim", "-bt"] + extra + [rcpt])
         out.append("exim -bt (%s): %s" % (label, " | ".join(l.strip() for l in redact(o).splitlines()
                                                              if l.strip())[:300]))
+    out.append("routers bij verificatie (exim -bv, afzender alice): %s" % router_trace(["-bv", "-f", me, rcpt]))
+    out.append("routers bij aflevering (exim -bt, afzender alice): %s" % router_trace(["-bt", "-f", me, rcpt]))
     for host in ("127.0.0.1", "::1"):
         try:
             sm = smtplib.SMTP(host, 587, timeout=30)
@@ -326,6 +343,7 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
     return "\n".join(out)
 
 
+@flow("roundcube-verzenden", "Roundcube: versturen via Exim (SMTP-authenticatie) naar een andere mailbox")
 def f_rc_send():
     rc = Roundcube()
     rc.login("alice")
