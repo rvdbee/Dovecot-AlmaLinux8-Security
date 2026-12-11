@@ -307,7 +307,8 @@ def router_trace(args):
         m = ROUTER_TRACE.search(line)
         if m:
             steps.append(m.group(1) + ":" if m.group(1) else "%s %s" % (m.group(2), m.group(3).strip()))
-    return " ".join(steps)[:700]
+    # alleen het laatste deel: daar valt de beslissing
+    return " ".join(steps)[-1200:]
 
 
 def submission_diag(rcpt="bob@example.test", user="alice"):
@@ -323,6 +324,8 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
                                                              if l.strip())[:300]))
     out.append("routers bij verificatie (exim -bv, afzender alice): %s" % router_trace(["-bv", "-f", me, rcpt]))
     out.append("routers bij aflevering (exim -bt, afzender alice): %s" % router_trace(["-bt", "-f", me, rcpt]))
+    out.append("routers zoals bij poort 25 (exim -bt, afzender bob, 127.0.0.1, zonder AUTH): %s" % router_trace(
+        ["-bt", "-f", "bob@example.test", "-oMa", "127.0.0.1", "-oMr", "esmtp", rcpt]))
     for host in ("127.0.0.1", "::1"):
         try:
             sm = smtplib.SMTP(host, 587, timeout=30)
