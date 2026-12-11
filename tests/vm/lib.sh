@@ -132,7 +132,9 @@ vm_push_repo() {
 
 vm_stop() {
   [ -n "$VM_W" ] && [ -f "$VM_W/qemu.pid" ] || return 0
+  local pid
+  pid=$(cat "$VM_W/qemu.pid" 2>/dev/null) || return 0
   vm_ssh 'sudo systemctl poweroff' >/dev/null 2>&1 || true
-  for _ in $(seq 1 30); do kill -0 "$(cat "$VM_W/qemu.pid")" 2>/dev/null || return 0; sleep 1; done
-  kill "$(cat "$VM_W/qemu.pid")" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
+  kill "$pid" 2>/dev/null || true
 }

@@ -34,7 +34,8 @@ verify_sig() {  # verify_sig <bestand> <handtekening> <sleutelbestand> <verwacht
 
 echo "::group::Exim ${EXIM_VERSION}: bron ophalen en controleren"
 dnf_check_gpg
-dnf_install gcc make patch perl-devel perl-ExtUtils-Embed pcre2-devel openssl-devel libdb-devel gnupg2 xz bzip2 \
+# perl-experimental: nodig voor het hulpprogramma exim_msgdate (Exim 4.98+)
+dnf_install gcc make patch perl-devel perl-ExtUtils-Embed perl-experimental pcre2-devel openssl-devel libdb-devel gnupg2 xz bzip2 \
   pam-devel libidn2-devel sqlite-devel openldap-devel cyrus-sasl-devel
 T="exim-${EXIM_VERSION}.tar.xz"
 got=0
@@ -63,9 +64,17 @@ for pf in "$IN"/da/patches/exim*.patch; do
       patch -p"$lvl" --fuzz=0 -s < "$pf"; applied=1; break
     fi
   done
+  reverse=""
+  if [ -z "$applied" ]; then
+    for lvl in 1 0; do
+      if patch -p"$lvl" -R --dry-run --fuzz=0 -s < "$pf" > /dev/null 2>&1; then reverse=1; break; fi
+    done
+  fi
   if [ -n "$applied" ]; then
     echo "DirectAdmin-patch toegepast: $(basename "$pf")"
     dev "DirectAdmin-patch $(basename "$pf") toegepast op Exim ${EXIM_VERSION}"
+  elif [ -n "$reverse" ]; then
+    echo "DirectAdmin-patch zit al in Exim ${EXIM_VERSION} (omgekeerd toepasbaar): $(basename "$pf")"
   else
     echo "DirectAdmin-patch past niet op ${EXIM_VERSION} (niet toegepast): $(basename "$pf")"
     dev "DirectAdmin-patch $(basename "$pf") past niet zonder fuzz op Exim ${EXIM_VERSION} en is niet toegepast"

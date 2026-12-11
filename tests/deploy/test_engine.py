@@ -388,6 +388,52 @@ class PreflightSmokeTest(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class InstallGuardTests(unittest.TestCase):
+    """Vangnetten vóór er iets verandert: schijfruimte voor het uitpakken en
+    een onverwachte fout (nooit een kale traceback met exitcode 1)."""
+
+    def test_check_room(self):
+        from da8 import install as dinst
+        from da8 import inventory as inv
+        d = tempfile.mkdtemp()
+        orig = inv.free_bytes
+        try:
+            p = os.path.join(d, TOP + ".tar.gz")
+            make_artifact(p)
+            a = Artifact(p)
+            a.verify_digest(None)
+            a.scan()
+            a.inspect()
+            inv.free_bytes = lambda path: (1024 * 1024, 10 ** 6, path)
+            with self.assertRaises(Abort) as cm:
+                dinst._check_room(a, os.path.join(d, "staging"))
+            self.assertIn("TE WEINIG", str(cm.exception))
+            inv.free_bytes = lambda path: (10 ** 12, 10 ** 6, path)
+            dinst._check_room(a, os.path.join(d, "staging"))
+        finally:
+            inv.free_bytes = orig
+            shutil.rmtree(d)
+
+    def test_free_bytes_without_inode_table(self):
+        from da8 import inventory as inv
+        free, inodes, path = inv.free_bytes("/bestaat/niet/da8")
+        self.assertEqual(path, "/")
+        self.assertGreater(inodes, 0)
+
+    def test_unexpected_error_is_critical(self):
+        from da8 import cli
+        from da8.common import EXIT_CRITICAL
+        orig = cli.preflight
+
+        def boom(args):
+            raise RuntimeError("testfout")
+        cli.preflight = boom
+        try:
+            self.assertEqual(cli.main(["preflight"]), EXIT_CRITICAL)
+        finally:
+            cli.preflight = orig
+
+
 def _snapshot(dirs, skip):
     res = {}
     for base in dirs:

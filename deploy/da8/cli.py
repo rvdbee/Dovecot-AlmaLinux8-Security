@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from .common import EXIT_USAGE, Abort, FAIL, WARN, Sanitizer, say
+from .common import EXIT_CRITICAL, EXIT_USAGE, Abort, FAIL, WARN, Sanitizer, say
 
 
 def _p_preflight(sub):
@@ -77,6 +77,14 @@ def main(argv):
     except KeyboardInterrupt:
         say("Onderbroken.")
         return 130
+    except Exception as e:  # noqa: B902 - vangnet: nooit met een kale traceback en exitcode 1 eindigen
+        import traceback
+        traceback.print_exc()
+        say("")
+        say("ONVERWACHTE FOUT: %s: %s" % (type(e).__name__, e))
+        say("Controleer de toestand met preflight-da8.sh; na een (gedeeltelijke) installatie kan "
+            "/var/lib/da8-security/deploy/rollback-da8-security.sh --apply de oorspronkelijke build terugzetten.")
+        return EXIT_CRITICAL
 
 
 def preflight(args):

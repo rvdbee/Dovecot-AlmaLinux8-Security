@@ -179,12 +179,19 @@ def install(args):
     with Lock():
         install_id = "%s-%s" % (stamp(), secrets.token_hex(3))
         work = os.path.join(STATE_DIR, "staging-" + install_id)
-        if not os.path.isdir(STATE_DIR):
+        created = not os.path.isdir(STATE_DIR)
+        if created:
             os.makedirs(STATE_DIR, 0o700)
         try:
             return _install(args, san, dry, work, install_id)
         finally:
             shutil.rmtree(work, ignore_errors=True)
+            if created:
+                # Geblokkeerd voordat er iets is vastgelegd: geen lege map achterlaten.
+                try:
+                    os.rmdir(STATE_DIR)
+                except OSError:
+                    pass
 
 
 def _install(args, san, dry, work, install_id=None):
@@ -197,7 +204,11 @@ def _install(args, san, dry, work, install_id=None):
         say("    LET OP: geen --sha256 opgegeven; de herkomst is niet tegen de attestatie gecontroleerd.")
     art.scan()
     art.inspect()
-    art.extract(work)
+    _check_room(art, work)
+    try:
+        art.extract(work)
+    except (IOError, OSError) as e:
+        raise Abort("Uitpakken van het artifact in %s mislukt: %s. Er is niets gewijzigd." % (os.path.dirname(work), e))
     art.verify_stage()
     say("    %s, %d bestanden (%s), versie %s" % (art.meta["naam"], len(art.files), human(art.size()), art.meta["versie"]))
 
@@ -249,6 +260,16 @@ def _install(args, san, dry, work, install_id=None):
     if not args.yes:
         confirm("Dovecot wordt kort gestopt en vervangen door %s." % art.meta["versie"], "JA")
     return _apply(args, san, art, facts, replace, add, backup_set, ports, sockets, install_id)
+
+
+def _check_room(art, work):
+    """Vóór het uitpakken: genoeg ruimte voor het uitgepakte artifact (plus
+    marge)? De preflight controleert daarna de ruimte voor de back-up."""
+    need = art.size() + 20 * 1024 * 1024
+    free, ifree, real = inv.free_bytes(os.path.dirname(work))
+    if free < need or ifree < len(art.files) + 1000:
+        raise Abort("TE WEINIG schijfruimte om het artifact uit te pakken in %s: vrij %s (%d inodes), nodig %s. "
+                    "Er is niets gewijzigd." % (real, human(free), ifree, human(need)))
 
 
 def _matches(m, art, rel):

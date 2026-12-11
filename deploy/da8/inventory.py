@@ -399,10 +399,13 @@ def selinux_mode():
 
 
 def free_bytes(path):
+    """(vrije bytes, vrije inodes, bestaand pad). Bestandssystemen zonder
+    vaste inodetabel (bijv. btrfs) melden 0 inodes; die tellen als onbeperkt."""
     while path and not os.path.exists(path):
         path = os.path.dirname(path)
     st = os.statvfs(path or "/")
-    return st.f_bavail * st.f_frsize, st.f_favail, path
+    inodes = st.f_favail if st.f_files else 2 ** 31
+    return st.f_bavail * st.f_frsize, inodes, path or "/"
 
 
 def same_fs(a, b):

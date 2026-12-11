@@ -33,7 +33,7 @@ docker run --name da8-load-prep -v "$ROOT:/repo:ro" "$IMG" bash -c '
   dnf_install "${RT[@]}" "${TP[@]}" valgrind file
   dnf clean all > /dev/null
   rpm -q valgrind'
-docker commit -q da8-load-prep da8-load-base > /dev/null
+docker commit da8-load-prep da8-load-base > /dev/null
 docker rm da8-load-prep > /dev/null
 echo "::endgroup::"
 

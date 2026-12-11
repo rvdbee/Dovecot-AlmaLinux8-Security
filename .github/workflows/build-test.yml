@@ -20,8 +20,8 @@ on:
     inputs:
       hergebruik_run:
         description: >-
-          Alleen de VM-, integratie- en belastingtests opnieuw, met de build-artifacts
-          (build-vanilla, build-patched, install-artifact) van deze run-ID. Leeg: volledige build.
+          Alleen het installatie-artifact en de VM-, integratie-, ABI- en belastingtests opnieuw,
+          met de build-artifacts (build-vanilla, build-patched) van deze run-ID. Leeg: volledige build.
         required: false
         default: ''
 
@@ -202,6 +202,10 @@ jobs:
   artifact:
     name: Installatie-artifact samenstellen
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.hergebruik_run) }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -212,6 +216,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          run-id: ${{ inputs.hergebruik_run || github.run_id }}
+          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
           name: build-patched
           path: in/build-patched
       - name: Hulpmiddelen (officiële AlmaLinux 8-repo's)
@@ -248,7 +254,7 @@ jobs:
   vm-install:
     name: VM - installatie, rollback en foutscenario's
     needs: [artifact, build]
-    if: ${{ !cancelled() && (needs.artifact.result == 'success' || inputs.hergebruik_run) }}
+    if: ${{ !cancelled() && needs.artifact.result == 'success' }}
     permissions:
       contents: read
       actions: read
@@ -260,8 +266,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          run-id: ${{ inputs.hergebruik_run || github.run_id }}
-          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
           name: install-artifact
           path: in/install-artifact
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -278,6 +282,44 @@ jobs:
         with:
           name: vm-installatie
           path: out/vm-installatie
+          retention-days: 30
+
+  # ABI: abidiff per bibliotheek en plugin (met DWARF), en de gepatchte build
+  # met alle plugins uit de referentiebuild (modules die op een server blijven
+  # staan, zoals een eigen FTS-plugin, zijn tegen de oude headers gebouwd).
+  abi:
+    name: ABI-controle (abidiff, oude plugins op gepatchte bibliotheken)
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.hergebruik_run) }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.hergebruik_run || github.run_id }}
+          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
+          name: build-vanilla
+          path: in/build-vanilla
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.hergebruik_run || github.run_id }}
+          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
+          name: build-patched
+          path: in/build-patched
+      - name: abidiff en gemengde plugins
+        timeout-minutes: 40
+        run: tests/abi/run-abi.sh "$PWD" in/build-vanilla in/build-patched out/abi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: abi
+          path: out/abi
           retention-days: 30
 
   # Belasting en stabiliteit: referentie en gepatcht op dezelfde runner, in
@@ -324,7 +366,7 @@ jobs:
   vm-integratie:
     name: VM - integratie met Exim, Roundcube, PHP en MariaDB
     needs: [artifact, build]
-    if: ${{ !cancelled() && (needs.artifact.result == 'success' || inputs.hergebruik_run) }}
+    if: ${{ !cancelled() && needs.artifact.result == 'success' }}
     permissions:
       contents: read
       actions: read
@@ -336,8 +378,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          run-id: ${{ inputs.hergebruik_run || github.run_id }}
-          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
           name: install-artifact
           path: in/install-artifact
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -358,7 +398,7 @@ jobs:
 
   package:
     name: Oplevering - artifact, SBOM en rapporten
-    needs: [provenance, build, test, rollback, unit, secrets, artifact, vm-install, vm-integratie, belasting]
+    needs: [provenance, build, test, rollback, unit, secrets, artifact, vm-install, vm-integratie, belasting, abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
@@ -385,7 +425,7 @@ jobs:
       - name: Samenstellen en controleren
         run: |
           scripts/release/package.sh "$PWD" in/build-patched in/test-patched in/test-vanilla in/rollback \
-            in/provenance in/install-artifact dist in/vm-installatie in/vm-integratie in/belasting
+            in/provenance in/install-artifact dist in/vm-installatie in/vm-integratie in/belasting in/abi
       - name: Rapport in het log en de samenvatting
         run: |
           . scripts/lib/annotate.sh

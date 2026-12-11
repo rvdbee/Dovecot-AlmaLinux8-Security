@@ -199,6 +199,13 @@ class Scenario(object):
         if output:
             with open(os.path.join(OUT, "uitvoer-%s.txt" % self.sid), "w", encoding="utf-8") as f:
                 f.write(output)
+            if not ok:
+                # Laatste regels in het joblog: de artifacts zijn niet overal te downloaden.
+                # Alleen synthetische VM-gegevens; de scripts anonimiseren hun uitvoer zelf.
+                tail = output.strip().splitlines()[-45:]
+                log("    --- laatste %d regels uitvoer ---" % len(tail))
+                for l in tail:
+                    log("    | " + l[:300])
         log("==> %s: %s (%.0f s)" % (self.sid, "PASS" if ok else "FAIL", time.time() - t0))
 
 
@@ -266,14 +273,42 @@ def changed_files_since(marker):
     return [l for l in out.splitlines() if l and l != marker and not NOISE.match(l)]
 
 
+def audit_watch(paths, key):
+    """Kernel-audit (alleen in de test-VM) om te zien welk proces iets wijzigt."""
+    if not shutil.which("auditctl"):
+        return False
+    ok = True
+    for p in paths:
+        ok = sh(["auditctl", "-w", p, "-p", "wa", "-k", key])[0] == 0 and ok
+    return ok
+
+
+def audit_report(paths, key):
+    rc, out = sh(["ausearch", "-k", key, "-i"])
+    for p in paths:
+        sh(["auditctl", "-W", p, "-p", "wa", "-k", key])
+    keep = [l for l in out.splitlines() if l.startswith(("type=SYSCALL", "type=PATH")) and
+            ("comm=" in l or "name=" in l)]
+    return keep[-40:]
+
+
 def sc_preflight(sc):
     marker = os.path.join(WORK, "marker")
     open(marker, "w").close()
     time.sleep(1.1)
     pid = master_pid()
     rep, js = os.path.join(WORK, "preflight.txt"), os.path.join(WORK, "preflight.json")
+    watched = ["/tmp", "/var/tmp", "/etc", "/var/lib/da8-security"]
+    watched = [w for w in watched if os.path.isdir(w)]
+    auditing = audit_watch(watched, "da8-preflight")
     rc, out = script("preflight-da8.sh", "--artifact", ART, "--sha256", SHA, "--report", rep, "--json", js)
     ch = [c for c in changed_files_since(marker) if not c.startswith(WORK)]
+    if auditing:
+        events = audit_report(watched, "da8-preflight")
+        if ch:
+            log("    audit (welk proces wijzigde iets):")
+            for l in events:
+                log("    | " + l[:400])
     sc.check(not ch, "geen bestanden gewijzigd buiten het gevraagde rapport: %s" % ch[:10])
     sc.check(master_pid() == pid, "Dovecot niet herstart")
     sc.check(rc in (0, 1), "exitcode %d (0 of 1 verwacht; geen blokkerende fout op deze server)" % rc)
@@ -329,7 +364,8 @@ def sc_dryrun(sc):
     sc.check("DRY-RUN voltooid" in out, "dry-run voltooid")
     sc.check("ldd: alle afhankelijkheden" in out and "huidige configuratie geldig" in out,
              "geïsoleerde validatie (namespace) geslaagd")
-    sc.check(not os.path.exists(STATE), "geen status of back-up aangemaakt")
+    left = os.listdir(STATE) if os.path.isdir(STATE) else []
+    sc.check(not left, "geen status, staging of back-up aangemaakt: %s" % left)
     unchanged(sc, pid)
     return out
 
@@ -400,8 +436,7 @@ def sc_corrupt(sc):
 def sc_traversal(sc):
     bad = os.path.join(WORK, "traversal.tar.gz")
     shutil.copy(ART, bad)
-    raw = sh(["gzip", "-dc", bad])  # alleen om te controleren dat gzip werkt
-    assert raw[0] == 0
+    assert subprocess.call(["gzip", "-t", bad]) == 0
     with tarfile.open(ART, "r:gz") as src, tarfile.open(bad, "w:gz") as dst:
         for m in src.getmembers():
             dst.addfile(m, src.extractfile(m) if m.isfile() else None)
@@ -424,12 +459,14 @@ def sc_missing_lib(sc):
     art, h = variant("missing-lib", mutate)
     sc.check(os.path.exists("/" + META.get("libdir", "usr/lib64/dovecot") + "/libdovecot-storage.so.0"),
              "de oude libdovecot-storage staat nog op het systeem (zou een ontbrekende nieuwe kunnen maskeren)")
-    return blocked(sc, art, h, expect_text="ontbrekende bibliotheek.*libdovecot-storage")
+    return blocked(sc, art, h, expect_text=r"(ontbrek|not found|niet gevonden)[^\n]*libdovecot-storage|"
+                                           r"libdovecot-storage[^\n]*(ontbrek|not found|niet gevonden)")
 
 
 def sc_config_error(sc):
     conf = "/etc/dovecot/conf.d/99-da01-security.conf"
     orig = open(conf, encoding="utf-8").read()
+    st0 = os.stat(conf)
     pid = master_pid()
     try:
         with open(conf, "a", encoding="utf-8") as f:
@@ -443,22 +480,49 @@ def sc_config_error(sc):
     finally:
         with open(conf, "w", encoding="utf-8") as f:
             f.write(orig)
-    sc.check(not diff(P0, protected_manifest()) or True, "configuratie teruggezet")
+        os.utime(conf, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+    d = diff(P0, protected_manifest())
+    sc.check(not d, "configuratie teruggezet (inhoud en mtime) " + "; ".join(d))
+    return out
+
+
+def stage_bytes():
+    with tarfile.open(ART, "r:gz") as tf:
+        return sum(m.size for m in tf.getmembers() if m.isfile() and m.name.startswith(TOP + "/stage/"))
+
+
+def small_state_fs(sc, size_mb, expect_text):
+    """Mount een klein bestandssysteem op de statusmap en verwacht een
+    weigering met een duidelijke melding."""
+    img = os.path.join(WORK, "klein.img")
+    sh(["truncate", "-s", "%dM" % size_mb, img], check=True)
+    sh(["mkfs.ext4", "-q", "-F", "-m", "0", img], check=True)
+    existed = os.path.isdir(STATE)
+    os.makedirs(STATE, exist_ok=True)
+    sh(["mount", "-o", "loop", img, STATE], check=True)
+    try:
+        free = os.statvfs(STATE)
+        log("    klein bestandssysteem: %d MB, vrij %d MB; uitgepakt artifact %d MB" % (
+            size_mb, free.f_bavail * free.f_frsize // 2 ** 20, stage_bytes() // 2 ** 20))
+        out = blocked(sc, ART, SHA, expect_text=expect_text)
+    finally:
+        sh(["umount", STATE])
+        if not existed:
+            os.rmdir(STATE)
+        os.unlink(img)
     return out
 
 
 def sc_disk(sc):
-    img = os.path.join(WORK, "klein.img")
-    sh(["truncate", "-s", "40M", img], check=True)
-    sh(["mkfs.ext4", "-q", "-F", img], check=True)
-    os.makedirs(STATE, exist_ok=True)
-    sh(["mount", "-o", "loop", img, STATE], check=True)
-    try:
-        out = blocked(sc, ART, SHA, expect_text="TE WEINIG")
-    finally:
-        sh(["umount", STATE])
-        os.rmdir(STATE)
-        os.unlink(img)
+    return small_state_fs(sc, 40, "TE WEINIG schijfruimte om het artifact uit te pakken")
+
+
+def sc_disk_backup(sc):
+    # Ruimte voor het uitpakken (artifact + 20 MB), maar niet voor de back-up
+    # (2x huidige bestanden + artifact + 50 MB).
+    mb = int((stage_bytes() / 2 ** 20 + 60) / 0.97) + 20
+    out = small_state_fs(sc, mb, r"schijfruimte[\s\S]*TE WEINIG|TE WEINIG[\s\S]*schijfruimte")
+    sc.check("Installatie geblokkeerd door de preflight" in out, "geblokkeerd door de preflight (back-upruimte)")
     return out
 
 
@@ -479,7 +543,8 @@ run_scenario("pad-buiten-stage", "Archief met pad buiten de installatiepaden (..
 run_scenario("ontbrekende-bibliotheek", "Ontbrekende bibliotheek die door de oude installatie gemaskeerd zou worden",
              sc_missing_lib)
 run_scenario("configuratiefout", "Configuratiefout op de server", sc_config_error)
-run_scenario("te-weinig-schijfruimte", "Te weinig schijfruimte voor de back-up", sc_disk)
+run_scenario("te-weinig-schijfruimte", "Te weinig schijfruimte om het artifact uit te pakken", sc_disk)
+run_scenario("te-weinig-ruimte-back-up", "Te weinig schijfruimte voor de back-up", sc_disk_backup)
 run_scenario("custombuild-actief", "CustomBuild is bezig met een build", sc_custombuild, kind="gesimuleerd")
 
 # ---------------------------------------------------------------------------
