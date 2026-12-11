@@ -311,6 +311,32 @@ def router_trace(args):
     return " ".join(steps)[-1200:]
 
 
+QUOTED = re.compile(r'"[^"\n]*"|\'[^\'\n]*\'')
+
+
+def router_section(args, router="virtual_mailbox", n=40):
+    """De debugregels vanaf één router tot de volgende (of het einde). Tekst
+    tussen aanhalingstekens (lijsten en expansies uit exim.conf) wordt
+    vervangen door "...", regels met resterende expansietekens vallen weg."""
+    rcode, o = sh(["/usr/sbin/exim", "-d+route"] + args)
+    res, inside, dropped = [], False, 0
+    for line in o.splitlines():
+        m = re.search(r'-+> ([A-Za-z0-9_-]+) router <-+', line)
+        if m:
+            inside = m.group(1) == router
+            continue
+        if not inside:
+            continue
+        line = QUOTED.sub('"..."', line)
+        if re.search(r'[${}`\\"\']', line.replace('"..."', '')):
+            dropped += 1
+            continue
+        line = re.sub(r'^\s*[0-9:. ]+\s', '', line).strip()[:160]
+        if line:
+            res.append(line)
+    return "%s (rc %d, %d regels weggelaten)" % (" / ".join(res[:n]) or "(geen regels)", rcode, dropped)
+
+
 def submission_diag(rcpt="bob@example.test", user="alice"):
     """Na een geweigerde ontvanger bij het verzenden: routering per context
     (alleen router- en transportnamen) en een directe inzending op poort 587."""
@@ -324,6 +350,7 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
                                                              if l.strip())[:300]))
     out.append("routers bij verificatie (exim -bv, afzender alice): %s" % router_trace(["-bv", "-f", me, rcpt]))
     out.append("routers bij aflevering (exim -bt, afzender alice): %s" % router_trace(["-bt", "-f", me, rcpt]))
+    out.append("router virtual_mailbox bij verificatie (exim -bv): %s" % router_section(["-bv", "-f", me, rcpt]))
     out.append("routers zoals bij poort 25 (exim -bt, afzender bob, 127.0.0.1, zonder AUTH): %s" % router_trace(
         ["-bt", "-f", "bob@example.test", "-oMa", "127.0.0.1", "-oMr", "esmtp", rcpt]))
     for host in ("127.0.0.1", "::1"):
