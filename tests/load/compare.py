@@ -77,6 +77,34 @@ def rounds_summary(rounds):
             "processen_max": procs, "crashes": crashes, "fataal": fatal}
 
 
+def stop_details(H):
+    """Stoptijden per pad: 'doveadm stop' (master stopt, kindprocessen met
+    actieve clients mogen tot 30 s afronden) en SIGTERM aan alle processen
+    (zoals 'systemctl stop' met de DirectAdmin-unit)."""
+    out = []
+    for wijze, titel in (("doveadm", "'doveadm stop'"), ("systemd", "SIGTERM aan alle processen (zoals systemctl stop)")):
+        parts = []
+        for m, naam in (("vanilla", "referentie"), ("patched", "gepatcht")):
+            st = [e["stop"] for e in H[m]["gebeurtenissen"]
+                  if e.get("soort") == "herstart" and e.get("wijze") == wijze and isinstance(e.get("stop"), dict)]
+            ms = [x["master_s"] for x in st if x.get("master_s") is not None]
+            al = [x["alle_s"] for x in st if x.get("alle_s") is not None]
+            if st:
+                parts.append("%s master max. %.1f s, alle processen max. %.1f s (%d keer)"
+                             % (naam, max(ms) if ms else -1, max(al) if al else -1, len(st)))
+        if parts:
+            out.append("%s: %s" % (titel, "; ".join(parts)))
+    nm = {}
+    for e in H["patched"]["gebeurtenissen"]:
+        if e.get("wijze") == "doveadm" and isinstance(e.get("stop"), dict):
+            for k, v in e["stop"].get("na_master", {}).items():
+                nm[k] = max(nm.get(k, 0), v)
+    if nm:
+        out.append("gepatcht, na het stoppen van de master nog actief (max. per soort): "
+                   + ", ".join("%s x%d" % kv for kv in sorted(nm.items())))
+    return out
+
+
 def pctchg(a, b):
     return "%+.0f%%" % ((b - a) * 100.0 / a) if a else "n.v.t."
 
@@ -183,7 +211,8 @@ def main():
         st = "FAIL" if fp > fv else ("WARNING" if fp else "PASS")
         n = len(H["patched"]["gebeurtenissen"])
         det = ["gepatcht: %d van %d reloads/herstarts mislukt; referentie: %d" % (fp, n, fv)]
-        det += [json.dumps(e, ensure_ascii=False) for e in H["patched"]["mislukt"][:3]]
+        det += stop_details(H)
+        det += [json.dumps(e, ensure_ascii=False, sort_keys=True) for e in H["patched"]["mislukt"][:3]]
         if H["patched"].get("achtergebleven_processen"):
             det += H["patched"]["achtergebleven_processen"]
             st = "WARNING" if st == "PASS" else st

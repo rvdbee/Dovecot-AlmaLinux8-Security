@@ -20,6 +20,7 @@ import os
 import poplib
 import random
 import re
+import signal
 import smtplib
 import socket
 import ssl
@@ -44,7 +45,9 @@ PAGE_KB = os.sysconf("SC_PAGE_SIZE") // 1024
 LONG_LIVED = ("dovecot", "auth", "anvil", "log", "config", "stats")
 # Crashes: altijd een fout. Overige fatale meldingen: vergelijken met de
 # referentiebuild (bij herstarts kunnen ze ook in de referentie optreden).
-CRASH_RE = re.compile(r'Panic|killed with signal|segfault|core dumped|Out of memory|returned error 83')
+# 'killed with signal 15' is geen crash: bij een stop zoals systemctl (SIGTERM aan alle processen)
+# kan een kindproces dat nog geen signaalhandler had, zo eindigen.
+CRASH_RE = re.compile(r'Panic|killed with signal (?!15\b)|segfault|core dumped|Out of memory|returned error 83')
 FATAL_RE = re.compile(r'Fatal:')
 WORDS = ("mail server bericht afspraak factuur offerte vergadering project planning rapport analyse "
          "budget klant leverancier contract levering bestelling betaling herinnering overzicht notulen "
@@ -163,27 +166,80 @@ def start_dovecot():
     return wait_ready()
 
 
-def stop_dovecot(timeout=30):
+# Stoppen. 'doveadm stop' is Dovecot's eigen pad: de master sluit de
+# listeners en stopt binnen enkele seconden (master/service-monitor.c wacht
+# hooguit 5 s + 1 s); kindprocessen die nog actieve clients hebben, mogen
+# daarna volgens het ontwerp tot 30 s afronden (MASTER_SERVICE_DIE_TIMEOUT_MSECS
+# in lib-master/master-service.c). 'systemctl stop' met de DirectAdmin-unit
+# (Type=simple, standaard KillMode=control-group) stuurt SIGTERM naar de master
+# en alle kindprocessen tegelijk. Beide paden worden gemeten.
+DIE_GRACE_S = 30
+MASTER_STOP_MAX_S = 10
+SYSTEMD_STOP_MAX_S = 10
+
+
+def name_counts(pids):
+    res = {}
+    for p in pids:
+        try:
+            with open("/proc/%d/cmdline" % p, "rb") as f:
+                n = f.read().split(b"\0", 1)[0].decode("utf-8", "replace").split(" ")[0]
+        except (IOError, OSError):
+            continue
+        if n:
+            res[n] = res.get(n, 0) + 1
+    return res
+
+
+def stop_dovecot(mode="doveadm", timeout=None):
+    """Stopt Dovecot en meet hoe lang de master en hoe lang alle processen
+    erover doen. RuntimeError als er na de termijn nog processen leven; die
+    worden dan met SIGKILL beëindigd (zoals systemd na TimeoutStopSec)."""
+    if timeout is None:
+        timeout = DIE_GRACE_S + 15 if mode == "doveadm" else 30
     t = time.time()
-    sh(["/usr/bin/doveadm", "stop"])
+    mp = master_pid()
+    if mode == "systemd":
+        for p in dovecot_pids():
+            try:
+                os.kill(p, signal.SIGTERM)
+            except OSError:
+                pass
+    else:
+        sh(["/usr/bin/doveadm", "stop"])
+    res = {"wijze": mode, "master_s": None, "alle_s": None, "na_master": {}}
     while time.time() - t < timeout:
-        if not dovecot_pids():
-            return round(time.time() - t, 2)
+        pids = dovecot_pids()
+        if res["master_s"] is None and (mp is None or mp not in pids):
+            res["master_s"] = round(time.time() - t, 2)
+            res["na_master"] = name_counts(pids)
+        if not pids:
+            res["alle_s"] = round(time.time() - t, 2)
+            return res
         time.sleep(0.2)
     left = dovecot_pids()
-    names = []
-    for p in left:
-        try:
-            names.append(proc_info(p)[0])
-        except (IOError, OSError, ValueError):
-            pass
+    names = name_counts(left)
     for p in left:
         try:
             os.kill(p, 9)
         except OSError:
             pass
-    raise RuntimeError("na %ds nog %d Dovecot-processen actief (%s); met SIGKILL beëindigd"
-                       % (timeout, len(left), ", ".join(sorted(names))))
+    raise RuntimeError("%s: na %ds nog %d Dovecot-processen actief (%s; master gestopt na %s s); "
+                       "met SIGKILL beëindigd" % (mode, timeout, len(left),
+                                                  ", ".join("%s x%d" % kv for kv in sorted(names.items())),
+                                                  res["master_s"]))
+
+
+def stop_within_limits(st):
+    """Termijnen: master binnen 10 s; na 'doveadm stop' alle processen binnen
+    Dovecot's 30 s + 5 s marge; na SIGTERM aan alle processen binnen 10 s."""
+    if not isinstance(st, dict) or st.get("alle_s") is None or st.get("master_s") is None:
+        return False
+    if st["master_s"] > MASTER_STOP_MAX_S:
+        return False
+    if st["wijze"] == "systemd":
+        return st["alle_s"] <= SYSTEMD_STOP_MAX_S
+    return st["alle_s"] <= DIE_GRACE_S + 5
 
 
 def log_offsets():
@@ -764,7 +820,7 @@ def cmd_run(label, dur, out):
            "bewerkingen": ops_table(lat, err, samples, dur), "middelen": summarize_samples(sm, dur),
            "werkers_gerapporteerd": len(dumps), "werkers_verwacht": sum(c for f, c, e in specs)}
     try:
-        res["stoptijd_s"] = stop_dovecot()
+        res["stop"] = stop_dovecot()
     except RuntimeError as e:
         res["stopfout"] = str(e)
     res["logmeldingen"] = log_markers(offs)
@@ -821,7 +877,7 @@ def cmd_soak(label, total, out):
                                              for c, g in growth.items()),
            "opnieuw_gestarte_processen": restarted, "begin": base, "eind": end}
     try:
-        res["stoptijd_s"] = stop_dovecot()
+        res["stop"] = stop_dovecot()
     except RuntimeError as e:
         res["stopfout"] = str(e)
     res["logmeldingen"] = log_markers(offs)
@@ -861,13 +917,14 @@ def cmd_restarts(label, out, reloads=20, restarts=10):
             p.join(10)
     try:
         final_stop = stop_dovecot()
-        leftovers = []
+        leftovers = [] if stop_within_limits(final_stop) else ["laatste stop buiten de termijn: %s"
+                                                              % json.dumps(final_stop, sort_keys=True)]
     except RuntimeError as e:
         final_stop, leftovers = None, [str(e)]
     res = {"label": label, "gebeurtenissen": events,
            "mislukt": [e for e in events if not e.get("login_daarna") or e.get("rc", 0) != 0
                        or e.get("start_rc", 0) != 0 or e.get("stop_ok") is False or e.get("klaar") is False],
-           "laatste_stop_s": final_stop, "achtergebleven_processen": leftovers,
+           "laatste_stop": final_stop, "achtergebleven_processen": leftovers,
            "logmeldingen": log_markers(offs)}
     save(out, "herstarts-%s.json" % label, res)
     print("%s herstarts: %d reloads, %d herstarts, %d mislukt, crashes %d, fataal %d" % (
@@ -883,16 +940,16 @@ def restart_cycles(reloads, restarts):
         time.sleep(1)
         events.append({"soort": "reload", "rc": rc, "login_daarna": login_ok(), "s": round(time.time() - t, 2)})
     for i in range(restarts):
-        t = time.time()
+        mode = "doveadm" if i % 2 == 0 else "systemd"
         try:
-            st = stop_dovecot()
-            stop_ok = True
+            st = stop_dovecot(mode)
+            stop_ok = stop_within_limits(st)
         except RuntimeError as e:
             st, stop_ok = str(e), False
         t1 = time.time()
         rc, o = launch_dovecot()
         ready = wait_ready(30)
-        events.append({"soort": "herstart", "stop_s": st, "stop_ok": stop_ok, "start_rc": rc,
+        events.append({"soort": "herstart", "wijze": mode, "stop": st, "stop_ok": stop_ok, "start_rc": rc,
                        "klaar": ready, "start_s": round(time.time() - t1, 2), "login_daarna": login_ok()})
     return events
 
