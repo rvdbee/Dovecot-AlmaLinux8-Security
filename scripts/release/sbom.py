@@ -38,14 +38,31 @@ for c in cves["opgelost"]:
         patch_cves.setdefault(p, []).append(c["cve"])
 
 
+# Patches die niet in deze repository staan: de licentie van DirectAdmin staat
+# geen kopieën toe, dus de build haalt ze uit het vastgezette DirectAdmin-pakket
+# (directadmin/pin.env; inhoud gecontroleerd tegen patches/SHA256SUMS). Per
+# patch staat hier welk onderdeel ze wijzigt en waar ze in het pakket staat.
+# Een nieuwe externe patch zonder vermelding laat deze stap falen.
+EXTERNAL = {"directadmin/dovecot-log-pid.patch": ("dovecot", "custombuild/patches/dovecot-log-pid.patch")}
+da = envfile(os.path.join(root, "directadmin/pin.env"))
+
+
 def touches_pigeonhole(p):
+    if p in EXTERNAL:
+        return EXTERNAL[p][0] == "dovecot-pigeonhole"
     txt = open(os.path.join(root, "patches", p), errors="replace", encoding="utf-8").read()
     return bool(re.search(r'^\+\+\+ [^/\s]+/pigeonhole/', txt, re.M))
 
 
+def patch_url(p):
+    if p in EXTERNAL:
+        return "%s/directadmin_%s_linux_amd64.tar.gz#%s" % (da["DA_DOWNLOAD_BASE"], da["DA_COMMIT"], EXTERNAL[p][1])
+    return "patches/" + p
+
+
 def patch_entry(p):
     e = {"type": "backport" if p.startswith(("debian/", "upstream/")) else "unofficial",
-         "diff": {"url": "patches/" + p, "text": {"content": psums[p], "contentType": "text/plain"}}}
+         "diff": {"url": patch_url(p), "text": {"content": psums[p], "contentType": "text/plain"}}}
     r = [{"type": "security", "id": c, "source": {"name": "NVD", "url": "https://nvd.nist.gov/vuln/detail/" + c}}
          for c in patch_cves.get(p, [])]
     if r:

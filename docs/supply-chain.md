@@ -74,7 +74,9 @@ Elke geslaagde run van *Build en test* levert het artifact
 - `SHA256SUMS` over alle bestanden; het manifest `file-sha256sums.txt` per
   geïnstalleerd bestand;
 - `sbom.cdx.json`: CycloneDX 1.5 met de upstream-bron (hash, commit), elke
-  toegepaste patch met de CVE's die hij oplost, de runtime-RPM's en de toolchain;
+  toegepaste patch met de CVE's die hij oplost, de runtime-RPM's en de toolchain.
+  De DirectAdmin-patch staat niet in de repository; de SBOM verwijst daarvoor
+  naar het vastgezette DirectAdmin-pakket en vermeldt de SHA-256 van de patch;
 - `provenance.intoto.json`: SLSA v1-provenance (in-toto statement),
   **onondertekend**: commit, workflow, run-id, bronnen en hashes;
 - de rapporten (build, tests, CVE-regressie, rollback, herkomst).
