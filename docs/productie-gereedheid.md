@@ -17,7 +17,7 @@ Pigeonhole `2.4.1-4 (0a86619f+da8-security.1)`, Debian-patchset
 
 | Onderdeel | Uitkomst | Soort bewijs |
 |---|---|---|
-| Kwetsbaarheden | 41 CVE's gerepareerd (byte-identieke Debian-patches, fuzz 0); 8 aanvalspaden getest: gepatcht niet kwetsbaar, referentie in 7 van 8 wel | echt, container |
+| Kwetsbaarheden | 41 CVE's gerepareerd (byte-identieke Debian-patches, fuzz 0); 8 aanvalspaden getest: gepatcht niet kwetsbaar, referentie in 7 van 8 wel (de achtste bestaat pas vanaf 2.4.3) | echt, container |
 | Upstream-tests | `make check` 57.987 tests 0 fouten; Pigeonhole 132 geslaagd, 1 bekende upstream-fout | echt, container |
 | Functioneel | 22/22 tests (IMAP, POP3, LMTP, ManageSieve, Sieve, TLS, quota, zstd, PAM, passwd-file) | echt, container én VM met systemd |
 | Installatie, rollback, foutscenario's | 23 scenario's met de echte scripts, zie §5 | echt (15) en gesimuleerd (8), VM |
@@ -51,6 +51,11 @@ details in de rapporten van het artifact (`reports/`).
   upstream-robuustheidsfixes zonder CVE na 2.4.1 (laag tot middel), de
   afhankelijkheid van Debian voor nieuwe fixes, en alles wat na deze datum
   bekend wordt.
+- De gedragstest voor CVE-2025-59028 was tijdsafhankelijk en toonde het lek
+  in de referentiebuild maar in 3 van 7 runs aan; de gepatchte build was
+  steeds veilig. De test stuurt de tweede aanmelding nu mee in dezelfde
+  schrijfactie als de ongeldige invoer, waardoor de uitkomst volgens de
+  broncode vastligt (uitleg in `tests/functional/cve_tests.py`).
 - Na een rollback zijn alle kwetsbaarheden terug. Laat de bestaande
   maatregelen op DA01 daarom staan (`restart_request_count = 1`,
   `client_limit = 1`, ManageSieve afgeschermd door CSF).

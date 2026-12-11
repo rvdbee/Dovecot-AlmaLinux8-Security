@@ -70,6 +70,16 @@ deed:
 | CVE-2025-59028 | Ongeldige SASL-invoer verbreekt de verbinding met het auth-proces | Nette foutmelding; inloggen blijft werken |
 | CVE-2026-27857/42006 | Diep geneste lijsten worden onbegrensd verwerkt | Begrensd: `Too many '('` |
 
+De gedragstest voor CVE-2025-59028 liet het lek in de referentiebuild in
+latere runs maar soms zien (3 van 7 runs): een login-proces dat al langer dan
+5 seconden bestaat, maakt na de verbroken verbinding meteen opnieuw verbinding
+met het auth-proces, zodat een daarna verstuurde aanmelding gewoon slaagt.
+Sinds fase 2 stuurt de test die aanmelding mee in dezelfde schrijfactie als de
+ongeldige invoer. Het login-proces verwerkt haar dan nog vóórdat het de
+verbroken verbinding opmerkt, zodat ze in de kwetsbare build volgens de
+Dovecot-broncode altijd verloren gaat. De gepatchte build was in alle runs
+veilig.
+
 ### Fase 2: productiegereedheid zonder testserver
 
 Er is geen DirectAdmin-testserver. In tijdelijke AlmaLinux 8-VM's (KVM,
