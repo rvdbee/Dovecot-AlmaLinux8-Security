@@ -38,7 +38,37 @@ echo "::endgroup::"
 
 vm_ssh 'sudo bash /opt/da8/repo/tests/vm/provision.sh' || { annotate error "VM-test" "inrichten van de VM mislukt"; exit 1; }
 rc=0
-vm_ssh "sudo /usr/libexec/platform-python -I -B /opt/da8/repo/tests/vm/scenarios.py /opt/da8/in/$ART /opt/da8/out" || rc=1
+SC="sudo /usr/libexec/platform-python -I -B /opt/da8/repo/tests/vm/scenarios.py /opt/da8/in/$ART /opt/da8/out"
+vm_ssh "$SC" || rc=1
+
+# Stroomuitval in vier fasen. De VM herstart zichzelf zonder sync (sysrq b);
+# daarom start elke fase los van de SSH-sessie (systemd-run) en wacht de
+# runner tot de VM met een ander boot-id terug is.
+boot_id() { vm_ssh_t 60 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true; }
+for c in voorbereiden omschakelen na-installatie terugzetten; do
+  echo "::group::Stroomuitval: $c"
+  old="$(boot_id)"
+  vm_ssh "sudo systemd-run --quiet --collect --setenv=LC_ALL=C.UTF-8 --unit da8-stroom-$c /usr/libexec/platform-python -I -B /opt/da8/repo/tests/vm/scenarios.py /opt/da8/in/$ART /opt/da8/out stroom-voor $c" || true
+  new=""; t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt 600 ]; do
+    sleep 5
+    new="$(boot_id)"
+    if [ -n "$new" ] && [ "$new" != "$old" ]; then break; fi
+    # Zelfde boot-id en de eenheid is klaar: de stroomuitval is niet opgewekt.
+    # Geen antwoord telt niet: dan is de VM waarschijnlijk net aan het herstarten.
+    case "$(vm_ssh_t 60 "systemctl is-active da8-stroom-$c" 2>/dev/null || true)" in
+      inactive|failed) [ "$(boot_id)" = "$old" ] && break ;;
+    esac
+  done
+  if [ -n "$new" ] && [ "$new" != "$old" ]; then
+    echo "VM herstart na $((SECONDS - t0)) s"
+  else
+    annotate warning "VM-test" "stroomuitval '$c' is niet opgewekt of de VM kwam niet terug"
+  fi
+  vm_ssh "$SC stroom-na $c" || rc=1
+  echo "::endgroup::"
+done
+vm_ssh "$SC afronden" || rc=1
 vm_ssh 'sudo journalctl -u dovecot --no-pager -n 300 > /tmp/journal.txt 2>&1; sudo cp /tmp/journal.txt /opt/da8/out/journal-dovecot.txt;
         sudo tar -C /opt/da8 -czf /tmp/out.tgz out && sudo chown ci /tmp/out.tgz' || true
 vm_get /tmp/out.tgz "$T/out.tgz" && tar -xzf "$T/out.tgz" -C "$T" && cp -a "$T/out/." "$OUT/" || true

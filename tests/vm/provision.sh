@@ -15,13 +15,18 @@ export LC_ALL=C
 echo "::group::VM: pakketten"
 # SELinux: DirectAdmin-servers draaien doorgaans zonder afdwinging. Permissive
 # houdt de labels actief (back-up, restorecon en herstel worden dus echt
-# getest) zonder dat het beleid de DirectAdmin-maillayout blokkeert.
+# getest) zonder dat het beleid de DirectAdmin-maillayout blokkeert. Ook
+# vastgelegd in de configuratie: de stroomuitvaltests herstarten de VM.
 setenforce 0 || true
+sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
 getenforce
 dnf_check_gpg
 mapfile -t RT < <(grep -vE '^\s*(#|$)' "$R/build/packages-runtime.txt")
 mapfile -t TP < <(grep -vE '^\s*(#|$)' "$R/build/packages-test.txt")
-dnf_install "${RT[@]}" "${TP[@]}" file rsyslog acl attr policycoreutils lsof psmisc logrotate tar gzip
+# strace: de tests wekken er fouten mee op van buitenaf (één systeemaanroep
+# op één pad laten mislukken, ophouden of het script daar hard beëindigen).
+dnf_install "${RT[@]}" "${TP[@]}" file rsyslog acl attr policycoreutils libselinux-utils lsof psmisc logrotate tar \
+  gzip strace e2fsprogs
 systemctl enable --now rsyslog >/dev/null 2>&1 || true
 echo "::endgroup::"
 
@@ -104,7 +109,6 @@ def lmtp(rcpt, n):
 lmtp("carol@example.test", 25)
 print("25 archiefberichten afgeleverd bij carol")
 PY
-# Alleen in deze VM: schakelt de testhaken van de scripts in.
-echo "geïsoleerde CI-test-VM; nooit op een productieserver aanmaken" > /etc/da8-security-ci-test
+strace -V | head -1
 echo "::endgroup::"
 echo "VM ingericht (referentiebuild draait onder systemd)."

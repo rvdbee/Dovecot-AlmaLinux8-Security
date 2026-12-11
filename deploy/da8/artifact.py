@@ -239,6 +239,10 @@ class Artifact(object):
         self.libdir = libs[0]
         if self.meta.get("libdir") and self.meta["libdir"] != self.libdir:
             raise Abort("artifact.json noemt libdir %s, maar libdovecot.so.0 staat in %s" % (self.meta["libdir"], self.libdir))
+        # De installatie zet het masterprogramma als allerlaatste terug; het
+        # moet dus een gewoon bestand in het artifact zijn.
+        if "usr/sbin/dovecot" not in self.manifest:
+            raise Abort("Artifact bevat geen programma usr/sbin/dovecot")
 
     # -- 3. veilig uitpakken -------------------------------------------------
     def extract(self, dest):
