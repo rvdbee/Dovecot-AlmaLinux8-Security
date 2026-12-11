@@ -318,6 +318,7 @@ def main():
 
     rc, out = sh("journalctl -u dovecot -u exim --no-pager -o cat | grep -iE 'panic|fatal|segfault|"
                  "killed with signal|core dumped' | grep -v 'da8-test-hook' | tail -20")
+    out = mf.redact(out)
     step("logs", "Geen panics, fatale fouten of crashes in de journal van Dovecot en Exim", not out.strip(),
          out.strip().splitlines()[-10:] or "geen")
     write_results()

@@ -171,7 +171,8 @@ if grep -q 'exim.variables.conf' /etc/exim.conf; then
     echo "exim.variables.conf uit het pakket: $(basename "$vdef")"
   else
     : > /etc/exim.variables.conf
-    for kv in "daemon_smtp_ports=25 : 465 : 587" "tls_on_connect_ports=465" "message_size_limit=50M"; do
+    for kv in "daemon_smtp_ports=25 : 465 : 587" "tls_on_connect_ports=465" "message_size_limit=50M" \
+              "tls_certificate=/etc/exim.cert" "tls_privatekey=/etc/exim.key"; do
       k="${kv%%=*}"
       grep -qE "^\s*$k\s*=" /etc/exim.conf || echo "$k = ${kv#*=}" >> /etc/exim.variables.conf
     done
@@ -190,21 +191,32 @@ import pwd
 domains = [l.strip() for l in open("/etc/virtual/domains") if l.strip()]
 mail = pwd.getpwnam("mail")
 made = []
-for raw in sorted(set(re.findall(r'/etc/virtual/[A-Za-z0-9_.${}/-]+', conf))):
-    # alleen het pad zelf: ${domain} behouden, afkappen bij de eerste
+DOMVAR = re.compile(r'\$\{lc:\$\{?domain(?:_data)?\}?\}|\$\{domain(?:_data)?\}|\$domain(?:_data)?(?![A-Za-z0-9_])')
+# Wat DirectAdmin bij een nieuw domein aanmaakt (leeg als er niets in staat).
+paths = set(re.findall(r'/etc/virtual/[A-Za-z0-9_.${}:/-]+', conf))
+paths |= set("/etc/virtual/${domain}/" + n for n in ("aliases", "autoresponder.conf", "vacation.conf", "filter",
+                                                    "filter.conf", "passwd", "quota"))
+for raw in sorted(paths):
+    # alleen het pad zelf: het domein behouden, afkappen bij de eerste
     # overige expansie ({, }, $)
-    p = raw.replace("${domain}", "\0").replace("$domain", "\0")
+    p = DOMVAR.sub("\0", raw)
     p = re.split(r'[{}$]', p)[0].replace("\0", "${domain}")
     cands = [p.replace("${domain}", d) for d in domains] if "${domain}" in p else [p]
     for c in cands:
-        if c.endswith("/") or os.path.exists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):
+        if c.endswith("/"):
+            if c.count("/") == 5 and not os.path.exists(c):  # /etc/virtual/<domein>/<map>/
+                os.makedirs(c)
+                os.chown(c, mail.pw_uid, mail.pw_gid)
+                made.append(c)
+            continue
+        if os.path.exists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):
             continue
         os.makedirs(os.path.dirname(c), exist_ok=True)
         open(c, "a").close()
         os.chown(c, mail.pw_uid, mail.pw_gid)
         os.chmod(c, 0o644)
         made.append(c)
-print("aangemaakt (leeg): %d bestanden onder /etc/virtual" % len(made))
+print("aangemaakt (leeg): %d bestanden en mappen onder /etc/virtual" % len(made))
 PY
 # Doorsturen (DirectAdmin-forwarder) en een systeemgebruiker als afzender.
 echo "doorstuur: bob@example.test" >> /etc/virtual/example.test/aliases

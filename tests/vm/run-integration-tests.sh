@@ -44,7 +44,7 @@ collect() {
     for u in dovecot exim httpd php-fpm mariadb; do journalctl -u \$u --no-pager -n 400 > /opt/da8/out/logs/journal-\$u.txt 2>&1; done
     for f in /var/log/exim/mainlog /var/log/exim/rejectlog /var/log/exim/paniclog /var/log/roundcube/errors.log \
              /var/log/dovecot.log /var/log/dovecot-lmtp-errors.log /var/log/dovecot-lmtp.log /var/log/maillog; do
-      [ -f \$f ] && tail -n 400 \$f > /opt/da8/out/logs/\$(echo \$f | tr / _ | sed s/^_//).txt
+      [ -f \$f ] && tail -n 400 \$f | sed -E \"s/\\\"[^\\\"]*[$][^\\\"]*\\\"/<expansie uit exim.conf weggelaten>/g\" > /opt/da8/out/logs/\$(echo \$f | tr / _ | sed s/^_//).txt
     done
     [ -d /opt/da8/out-mailstack ] && cp -a /opt/da8/out-mailstack /opt/da8/out/mailstack
     tar -C /opt/da8 -czf /tmp/out.tgz out && chown ci /tmp/out.tgz"' || true

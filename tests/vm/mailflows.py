@@ -41,6 +41,15 @@ def sh(cmd, timeout=120):
     return p.returncode, p.stdout
 
 
+# Exim citeert bij een fout soms de expansie uit exim.conf. Die komt uit het
+# DirectAdmin-pakket en hoort niet in openbare logs: weglaten.
+EXPANSION = re.compile(r'"[^"\n]*\$[^"\n]*"')
+
+
+def redact(text):
+    return EXPANSION.sub('"<expansie uit exim.conf weggelaten>"', text)
+
+
 def exim_log(n=40):
     rc, path = sh(["/usr/sbin/exim", "-bP", "-n", "log_file_path"])
     base = (path.strip().split(":")[0] or "/var/spool/exim/log/%slog")
@@ -52,7 +61,17 @@ def exim_log(n=40):
                 res.append("--- %s:\n%s" % (p, "".join(f.readlines()[-n:])))
         except (IOError, OSError):
             pass
-    return "\n".join(res)
+    return redact("\n".join(res))
+
+
+def roundcube_errors(n=15):
+    for p in ("/var/log/roundcube/errors.log", "/var/www/html/roundcube/logs/errors.log"):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                return "--- %s:\n%s" % (p, "".join(f.readlines()[-n:]))
+        except (IOError, OSError):
+            pass
+    return "(geen Roundcube-foutlog)"
 
 
 def imap(user):
@@ -157,7 +176,10 @@ class Roundcube(object):
             "_token": self.token, "_task": "login", "_action": "login", "_timezone": "Europe/Amsterdam",
             "_url": "", "_user": "%s@example.test" % user, "_pass": PW[user]})
         if "_task=mail" not in final and '"task":"mail"' not in text:
-            raise AssertionError("Roundcube-login mislukt (eindigde op %s)" % final)
+            msg = re.findall(r'display_message\(([^)]{0,200})', text) or re.findall(
+                r'class="[^"]*(?:error|warning)[^"]*"[^>]*>([^<]{0,200})', text)
+            raise AssertionError("Roundcube-login mislukt (eindigde op %s); melding: %s\n%s" % (
+                final, msg[:2], roundcube_errors()))
         return final
 
     def send(self, to, subject, body):
