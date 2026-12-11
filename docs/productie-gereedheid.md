@@ -122,6 +122,11 @@ Configuratie, certificaten, `/etc/virtual`, de DirectAdmin-unit en een
 bestaande mailbox worden in elk scenario op inhoud, rechten en tijdstempels
 gecontroleerd.
 
+Uitkomst: **23 van 23 scenario's geslaagd** (15 echt, 8 gesimuleerd). De
+mailtoegang was bij de installatie 0,7 s onderbroken. Na de installatie
+slaagde de volledige functionele suite onder systemd (22/22), net als bij
+de referentiebuild vooraf.
+
 Aandachtspunt: Dovecot 2.4 maakt bij elk inlezen van de configuratie
 (ook `doveconf -n`) een anoniem tijdelijk bestand in `/tmp` en verwijdert dat
 meteen. De preflight schrijft zelf niets, maar de tijdstempel van `/tmp`
@@ -147,6 +152,23 @@ mislukte herstarts, meer valgrind-fouten of geheugengroei boven 2 MB per
 boven de marges. Gedeelde runners geven meetruis; een WARNING is een reden om
 te herhalen, geen bewijs van een regressie.
 
+Uitkomst (twee rondes per build, afwisselend): **geslaagd**.
+
+| Meting | Referentie | Gepatcht |
+|---|---|---|
+| Bewerkingen per seconde | 791,5 | 783,5 (−1%) |
+| CPU-tijd per bewerking | 3,217 ms | 3,254 ms (+1%) |
+| Fouten bij clients | 0 | 0 |
+| Crashes, `Panic`, `Fatal` | 0 | 0 |
+| Mislukte reloads/herstarts (30) | 0 | 0 |
+| valgrind: fouten en *definitely lost* | gelijk (alleen pop3: 1 fout, 1.024 bytes, in beide builds) | gelijk |
+
+Geen bewerking was meer dan 50% trager (p95). De geheugenmeting telde in
+die run alleen de processen van root (master, log, config): de processen
+van andere gebruikers (imap, auth, anvil, stats) waren zonder
+ptrace-rechten niet te zien. Dat is gerepareerd; de nieuwe meting staat in
+het rapport `belasting/` van de laatste run.
+
 Grenzen: dit zijn synthetische patronen van enkele minuten. Echte
 klantpatronen, uren- of dagenlange werking en het geheugengebruik op DA01
 zijn niet gemeten.
@@ -157,10 +179,13 @@ zijn niet gemeten.
 DWARF-typeinformatie) en draait de functionele tests met de gepatchte
 bibliotheken plus alle 39 plugins uit de referentiebuild.
 
-- Geen geëxporteerde functies of variabelen verdwenen. De ABI-versie die
-  Dovecot bij het laden controleert, blijft `2.4.ABIv1`.
-- **Wel een andere struct-indeling.** De Debian-patches voegen velden toe
-  aan structuren die plugins gebruiken, zonder de ABI-versie te verhogen.
+- 50 bibliotheken en plugins vergeleken: 31 identiek, 19 gewijzigd, 0
+  incompatibel volgens `abidiff`. Geen geëxporteerde functies of variabelen
+  verdwenen. De ABI-versie die Dovecot bij het laden controleert, blijft
+  `2.4.ABIv1`.
+- **Wel een andere struct-indeling** bij 22 typen. De Debian-patches voegen
+  velden toe aan structuren die plugins gebruiken, zonder de ABI-versie te
+  verhogen.
   Voorbeeld: `struct message_address_list` krijgt een veld `count`
   (CVE-2026-27852). Daarnaast wijzigen structuren in `libdovecot`,
   `-storage`, `-login`, `-lda`, `-dsync`, `-sql` en `-sieve`. Debian herbouwt

@@ -210,7 +210,27 @@ PY
 echo "doorstuur: bob@example.test" >> /etc/virtual/example.test/aliases
 mkdir -p /var/spool/exim /var/log/exim; chown mail:mail /var/spool/exim /var/log/exim
 [ -f /etc/exim.cert ] && chown mail:mail /etc/exim.cert /etc/exim.key
-if ! /usr/sbin/exim -bV > "$O/exim-config-check.txt" 2>&1; then
+# Systeemgebruikers en -groepen die DirectAdmin bij zijn eigen installatie
+# aanmaakt en waar exim.conf naar verwijst (bijvoorbeeld majordomo): Exim
+# controleert ze bij het inlezen. Alleen namen uit 'user =' / 'group =' en
+# uit de foutmelding; aangemaakt als systeemaccount zonder login.
+made_ids=""
+mk_user() { id -u "$1" >/dev/null 2>&1 || { useradd -r -M -d /nonexistent -s /sbin/nologin "$1"; made_ids="$made_ids gebruiker:$1"; }; }
+mk_group() { getent group "$1" >/dev/null 2>&1 || { groupadd -r "$1"; made_ids="$made_ids groep:$1"; }; }
+for u in $(cat /etc/exim.conf /etc/exim.*.conf 2>/dev/null | sed -nE 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*([a-z_][a-z0-9_-]*)[[:space:]]*$/\1/p' | sort -u); do mk_user "$u"; done
+for g in $(cat /etc/exim.conf /etc/exim.*.conf 2>/dev/null | sed -nE 's/^[[:space:]]*group[[:space:]]*=[[:space:]]*([a-z_][a-z0-9_-]*)[[:space:]]*$/\1/p' | sort -u); do mk_group "$g"; done
+ok=0
+for _ in 1 2 3 4 5 6; do
+  if /usr/sbin/exim -bV > "$O/exim-config-check.txt" 2>&1; then ok=1; break; fi
+  miss="$(sed -nE 's/^[[:space:]]*(user|group) ([a-z_][a-z0-9_-]*) was not found.*/\1 \2/p' "$O/exim-config-check.txt" | head -1)"
+  case "$miss" in
+    user\ *) mk_user "${miss#user }";;
+    group\ *) mk_group "${miss#group }";;
+    *) break;;
+  esac
+done
+[ -n "$made_ids" ] && dev "Systeemaccounts die DirectAdmin zelf aanmaakt, door de test aangemaakt:$made_ids"
+if [ "$ok" != 1 ]; then
   cat "$O/exim-config-check.txt"; echo "::error::Exim weigert de DirectAdmin-configuratie"; exit 1
 fi
 head -12 "$O/exim-config-check.txt"
