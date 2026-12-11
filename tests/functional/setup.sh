@@ -4,8 +4,11 @@
 # Gebruik: setup.sh <repo-root> <stage.tar.gz>
 set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; STAGE="$2"
-DA="$ROOT/directadmin/custombuild-1.717"
 . "$ROOT/scripts/lib/annotate.sh"
+# DirectAdmin-configuratie uit het officiële pakket (niet in de repository).
+DA_DIR="${DA_DIR:-/tmp/directadmin-files}"
+"$ROOT/scripts/directadmin/fetch.sh" "$ROOT" "$DA_DIR"
+DA="$DA_DIR/configure"
 
 # 1. Artifact installeren over / (zoals docs/installatie-concept.md stap 4)
 tar -xzf "$STAGE" -C / --strip-components=1 --no-overwrite-dir stage

@@ -10,7 +10,7 @@ controleren is, staat dat hieronder expliciet.
 |---|---|---|
 | Upstream-tarballs Dovecot en Pigeonhole 2.4.1-4 (dovecot.org) | OpenPGP-handtekening (`.sig`) met sleutel `EF0882079FD4ED32BF8B23B2A1B09EF84EDC5219`; het sleutelbestand zelf is vastgezet op SHA-512 (onafhankelijk bevestigd via Gentoo). Daarnaast SHA-512 tegen Alpine aports en SHA-256 tegen `sources/sha256sums.lock`. | Cryptografisch, drie onafhankelijke ankers |
 | Debian-beveiligingspatches (`1:2.4.1+dfsg1-6+deb13u7`) | apt met de archiefsleutels uit het vastgezette `debian:trixie`-image → `InRelease` → `Sources` → `.dsc` → `dpkg-source --require-valid-signature` met de handtekening van de uploader (debian-keyring). Elke CI-run controleert dat `patches/debian/*` byte-identiek is aan die bron. | Cryptografisch |
-| DirectAdmin-patch en -configuratie | Download via TLS van `download.directadmin.com` (versie via DNS TXT `current-version.directadmin.com`), SHA-256 vastgelegd in `directadmin/custombuild-1.717/`. DirectAdmin publiceert geen handtekeningen. | Alleen TLS + vastgelegde checksum |
+| DirectAdmin-patch en -configuratie | Tijdens build en test opgehaald via TLS van `download.directadmin.com` (vastgezette versie in `directadmin/pin.env`); SHA-256 van het pakket en van elk gebruikt bestand vastgelegd (`directadmin/SHA256SUMS`). Niet in de repository (licentie). DirectAdmin publiceert geen handtekeningen. | Alleen TLS + vastgelegde checksums |
 
 Details en checksums: `docs/herkomst-en-verificatie.md`.
 
@@ -112,18 +112,37 @@ gh attestation verify dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz \
 
 ## 6. Licenties
 
-- Dovecot: LGPL-2.1 en MIT (zie `COPYING` in de upstream-tarball);
-  Pigeonhole: LGPL-2.1. In een openbare repository zijn de build-artifacts
-  door iedereen met een GitHub-account te downloaden; dat geldt als
-  verspreiding. De LGPL vraagt dan dat bron en wijzigingen beschikbaar zijn:
-  de patches staan in deze repository en de upstream-bron is met commit en
-  hash vastgelegd.
-- Debian-patches vallen onder de licentie van het upstream-bestand dat ze
-  wijzigen (zie `debian/copyright` in het Debian-bronpakket).
-- `dovecot-log-pid.patch` komt uit het DirectAdmin-pakket; het is een kleine
-  wijziging aan Dovecot-code.
-- `directadmin/custombuild-1.717/` bevat ongewijzigde bestanden uit het
-  openbaar downloadbare DirectAdmin-pakket, alleen als referentie voor de
-  tests. Het auteursrecht daarop ligt bij DirectAdmin.
-- De scripts in deze repository hebben (nog) geen licentie. Anderen mogen ze
-  daardoor wel bekijken, maar niet hergebruiken.
+| Onderdeel | Licentie | Gevolg voor deze repository |
+|---|---|---|
+| Dovecot | LGPL-2.1 en MIT (zie `COPYING` in de upstream-tarball) | Build-artifacts van een openbare repository zijn door iedereen met een GitHub-account te downloaden; dat geldt als verspreiding. De LGPL vraagt dan dat bron en wijzigingen beschikbaar zijn: de patches staan in deze repository, de upstream-bron is met commit en hash vastgelegd, en de gepatchte bron zit als CustomBuild-bronpakket in elk artifact. |
+| Pigeonhole | LGPL-2.1 | Idem. |
+| Debian-patches | Licentie van het upstream-bestand dat ze wijzigen (`debian/copyright` in het Debian-bronpakket) | Ongewijzigd overgenomen, met herkomstbewijs. |
+| Upstream-fix 58b051c84 | Dovecot-licentie | Letterlijk de upstream-commit. |
+| DirectAdmin (CustomBuild-configuratie, `dovecot-log-pid.patch`) | Eigen licentie van DirectAdmin; geen open licentie | Zie hieronder. |
+| Eigen scripts, workflows, tests en documentatie | MIT (`LICENSE`, copyright rvdbee; keuze eigenaar 11 december 2026) | Vrij te hergebruiken met behoud van de copyrightvermelding. |
+
+**DirectAdmin-bestanden.** De licentieovereenkomst van DirectAdmin
+(<https://directadmin.com/agreement.php>) zegt dat de gebruiker geen kopieën
+van de software maakt of laat maken, behalve waar de overeenkomst of
+DirectAdmin dat toestaat, en dat alle rechten bij DirectAdmin blijven. Voor
+de CustomBuild-bestanden bestaat geen open licentie. Dat het pakket openbaar
+te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
+
+- staan er sinds 11 december 2026 geen DirectAdmin-bestanden meer in de
+  repository; `scripts/directadmin/fetch.sh` haalt ze tijdens build en test
+  op uit het officiële pakket en controleert de SHA-256 van het pakket en van
+  elk bestand (`directadmin/pin.env`, `directadmin/SHA256SUMS`);
+- worden ze nooit als workflow-artifact geüpload en komt hun inhoud niet in
+  de logs; de broninventarisatie deelt alleen versieregels en checksums;
+- bevat het binaire installatie-artifact wel het effect van
+  `dovecot-log-pid.patch` (één regel: `LOG_PID` bij syslog), net als elke
+  build die CustomBuild zelf maakt. Het CustomBuild-bronpakket in het
+  artifact bevat die patch niet (CustomBuild past hem zelf toe);
+- staan de eerdere kopieën nog in de Git-geschiedenis van vóór 11 december
+  2026 (commits tot en met `c7e081a`). Opschonen daarvan vraagt het
+  herschrijven van de geschiedenis van `main`; dat is een beslissing van de
+  eigenaar.
+
+Dit is een feitelijke inventarisatie, geen juridisch advies. Wie zekerheid
+wil over het gebruik van DirectAdmin-bestanden in een openbare repository,
+kan DirectAdmin om toestemming vragen.

@@ -95,11 +95,11 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: inventory-directadmin
+          # Geen DirectAdmin-bestanden (licentie): alleen rapport, versieregels
+          # en checksums. out/directadmin/local blijft op de runner.
           path: |
-            out/directadmin/custombuild
-            out/directadmin/files
             out/directadmin/*.md
-            out/directadmin/*.sh
+            out/directadmin/*.json
             out/directadmin/*.txt
           retention-days: 30
           if-no-files-found: warn

@@ -63,11 +63,12 @@ elif m and m.group(2) != "0":
 elif not m:
     errors.append("Broninventarisatie: geen resultaat van de proefsgewijze toepassing")
 
-# 2. DirectAdmin: aangeboden versie, configuratie en patches
-cb = os.path.join(invdir, "inventory-directadmin", "custombuild")
-if os.path.isdir(cb):
-    vlines = sorted(set(l.strip() for l in read(os.path.join(cb, "versions.txt")).splitlines()
-                        if re.match(r'^(dovecot|pigeonhole)[^:]*:', l.strip())))
+# 2. DirectAdmin: aangeboden versie, configuratie en patches. De inventaris
+#    deelt alleen versieregels en checksums (summary.json), geen bestanden.
+summ = os.path.join(invdir, "inventory-directadmin", "summary.json")
+if os.path.exists(summ):
+    cur = json.load(open(summ, encoding="utf-8"))
+    vlines = cur.get("versions_regels", [])
     if vlines and vlines != sorted(base["directadmin"]["versions_regels"]):
         add("da-versies:" + ",".join(vlines), "DirectAdmin CustomBuild biedt andere Dovecot-versies aan: %s" % ", ".join(vlines),
             "hoog", "Vastgelegd: %s. Controleer of DirectAdmin hiermee een officiële, op AlmaLinux 8 "
@@ -75,30 +76,21 @@ if os.path.isdir(cb):
             "een officiële DirectAdmin-versie')." % ", ".join(base["directadmin"]["versions_regels"]),
             ["https://docs.directadmin.com/custombuild/upgrading-services.html"])
     rec = os.path.join(root, base["directadmin"]["configuratie"])
+    pinned = {}
+    for line in read(rec).splitlines():
+        if line.strip():
+            h, p = line.split(None, 1)
+            pinned[p] = h
+    have = cur.get("bestanden", {})
     changed = []
-    for line in read(os.path.join(rec, "SHA256SUMS")).splitlines():
-        h, p = line.split(None, 1)
-        p = p[2:] if p.startswith("./") else p
-        if p.startswith("versions-"):
-            continue
-        cur = os.path.join(cb, "configure", p)
-        if not os.path.exists(cur):
+    for p, h in sorted(pinned.items()):
+        if p not in have:
             changed.append("%s (verdwenen)" % p)
-        elif sha256(cur) != h:
+        elif have[p] != h:
             changed.append("%s (gewijzigd)" % p)
-    dovedir = os.path.join(cb, "configure", "dovecot")
-    recorded = set(l.split(None, 1)[1].replace("./", "", 1) for l in read(os.path.join(rec, "SHA256SUMS")).splitlines() if l.strip())
-    for dp, _, fs in os.walk(dovedir):
-        for fn in fs:
-            rel = os.path.relpath(os.path.join(dp, fn), os.path.join(cb, "configure"))
-            if rel not in recorded:
-                changed.append("%s (nieuw)" % rel)
-    for p in sorted(os.listdir(os.path.join(root, "patches", "directadmin"))):
-        cur = os.path.join(cb, "patches", p)
-        if not os.path.exists(cur):
-            changed.append("patches/%s (verdwenen)" % p)
-        elif sha256(cur) != sha256(os.path.join(root, "patches", "directadmin", p)):
-            changed.append("patches/%s (gewijzigd)" % p)
+    for p in sorted(have):
+        if p not in pinned and p.startswith("configure/dovecot/"):
+            changed.append("%s (nieuw)" % p)
     if changed:
         key = hashlib.sha256("\n".join(sorted(changed)).encode()).hexdigest()[:12]
         add("da-config:" + key, "DirectAdmin heeft Dovecot-configuratie of -patches gewijzigd (%d bestanden)" % len(changed),

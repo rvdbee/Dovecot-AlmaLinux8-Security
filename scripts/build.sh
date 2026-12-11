@@ -27,6 +27,10 @@ endstep() { echo "::endgroup::"; }
 
 step "Bronnen ophalen en verifiëren"
 "$ROOT/scripts/fetch-upstream.sh" "$ROOT" "$W/dl"
+# DirectAdmin-patch (dovecot-log-pid.patch) uit het officiële, vastgezette
+# DirectAdmin-pakket; staat niet in de repository.
+"$ROOT/scripts/directadmin/fetch.sh" "$ROOT" "$W/da"
+export DA_DIR="$W/da"
 cp "$W/dl/verification.md" "$OUT/source-verification.md"
 cp "$W/dl/sha256sums.txt" "$OUT/source-sha256sums.txt"
 endstep
@@ -46,7 +50,7 @@ if [ "$MODE" = patched ]; then
   "$ROOT/scripts/apply-patches.sh" "$ROOT" "$W/src" "$OUT/patch-logs"
 else
   # Referentiebuild: alleen wat DirectAdmin zelf toepast.
-  patch -d "$W/src" -p1 --batch --forward --fuzz=0 < "$ROOT/patches/directadmin/dovecot-log-pid.patch"
+  patch -d "$W/src" -p1 --batch --forward --fuzz=0 < "$DA_DIR/patches/dovecot-log-pid.patch"
 fi
 endstep
 
@@ -82,7 +86,7 @@ if [ "$MODE" = patched ]; then
   CB="$W/cbsrc"; rm -rf "$CB"; mkdir -p "$CB"
   cp -a "$W/src" "$CB/dovecot-${DOVECOT_VERSION}"
   mv "$CB/dovecot-${DOVECOT_VERSION}/pigeonhole" "$CB/dovecot-pigeonhole-${PIGEONHOLE_VERSION}"
-  patch -d "$CB/dovecot-${DOVECOT_VERSION}" -R -p1 --batch --fuzz=0 < "$ROOT/patches/directadmin/dovecot-log-pid.patch" > /dev/null
+  patch -d "$CB/dovecot-${DOVECOT_VERSION}" -R -p1 --batch --fuzz=0 < "$DA_DIR/patches/dovecot-log-pid.patch" > /dev/null
   find "$CB" -name autom4te.cache -type d -prune -exec rm -rf {} +
   for t in "dovecot-${DOVECOT_VERSION}" "dovecot-pigeonhole-${PIGEONHOLE_VERSION}"; do
     tar -C "$CB" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" -cf - "$t" \
@@ -203,6 +207,8 @@ libdir="$(dirname "$(find "$W/stage" -name 'libdovecot.so.0' -print -quit)")"
 LD_LIBRARY_PATH="$libdir" "$W/stage/usr/sbin/dovecot" --version > "$OUT/dovecot-version.txt" 2>&1 \
   || { cat "$OUT/dovecot-version.txt"; annotate error "Build" "dovecot --version faalt in de staging-boom"; exit 1; }
 cat "$OUT/dovecot-version.txt"
+LD_LIBRARY_PATH="$libdir" "$W/stage/usr/sbin/dovecot" --build-options > "$OUT/build-options.txt" 2>&1 \
+  || { cat "$OUT/build-options.txt"; annotate error "Build" "dovecot --build-options faalt in de staging-boom"; exit 1; }
 if [ "$MODE" = patched ] && ! grep -q "+${BUILD_REVISION}" "$OUT/dovecot-version.txt"; then
   annotate error "Build" "versie-uitvoer mist de revisie ${BUILD_REVISION}"; exit 1
 fi

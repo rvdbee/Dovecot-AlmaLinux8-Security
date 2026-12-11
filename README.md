@@ -81,10 +81,11 @@ Het installatie-artifact staat bij een groene run van *Build en test*
 
 ```
 sources/             vastgelegde versies, checksums en vertrouwensankers
-patches/             debian/ (byte-identiek), directadmin/, tests/ (upstream-fixes voor de
+patches/             debian/ (byte-identiek), upstream/, tests/ (upstream-fixes voor de
                      testsuite, geen productcode), series, excluded.txt, SHA256SUMS
 build/               build.env (revisie, image, configure-opties) en pakketlijsten
-directadmin/         DirectAdmin 1.717 CustomBuild-configuratie (alleen voor tests)
+directadmin/         vastgezette DirectAdmin-versie en checksums; de bestanden zelf worden
+                     tijdens build en test uit het officiële pakket gehaald (licentie)
 scripts/             ophalen/verifiëren, patches, build, inventaris, rapportage, watch
 tests/               functionele tests, CVE-regressietests, rollbacktest
 security/            cves.json (CVE-data), patch-upstream-match.json, watch-baseline.json
@@ -113,3 +114,12 @@ docs/                documentatie (zie hieronder)
 - De repository is openbaar (besluit van de eigenaar, 11 december 2026). Er
   staat niets in dat naar DA01 te herleiden is: geen hostnamen, IP-adressen,
   domeinen, wachtwoorden, sleutels of productieconfiguratie.
+
+## Licentie
+
+De eigen scripts, workflows, tests en documentatie in deze repository vallen
+onder de MIT-licentie (`LICENSE`, copyright rvdbee). Dat geldt niet voor werk
+van anderen: Dovecot en Pigeonhole (LGPL-2.1/MIT), de Debian-patches (licentie
+van het upstream-bestand dat ze wijzigen) en DirectAdmin (eigen licentie; de
+DirectAdmin-bestanden staan daarom niet in deze repository, zie
+`directadmin/HERKOMST.md` en `docs/supply-chain.md`).
