@@ -1,0 +1,143 @@
+From d1b2e9e028b5bb8501b054c13c5208fbb4eff21f Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Fri, 18 Jul 2025 14:26:21 +0300
+Subject: [PATCH] *-commin: Rename LOGIN_PROXY_FAILURE_TYPE_AUTH to
+ LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED
+
+---
+ src/imap-login/imap-proxy.c             | 4 ++--
+ src/login-common/client-common-auth.c   | 2 +-
+ src/login-common/client-common.c        | 2 +-
+ src/login-common/login-proxy.c          | 4 ++--
+ src/login-common/login-proxy.h          | 2 +-
+ src/pop3-login/pop3-proxy.c             | 4 ++--
+ src/submission-login/submission-proxy.c | 4 ++--
+ 7 files changed, 11 insertions(+), 11 deletions(-)
+
+Index: trixie/src/imap-login/imap-proxy.c
+===================================================================
+--- trixie.orig/src/imap-login/imap-proxy.c
++++ trixie/src/imap-login/imap-proxy.c
+@@ -427,7 +427,7 @@ int imap_proxy_parse_line(struct client
+ 		const char *log_line = line;
+ 		(void)str_begins_icase(log_line, "NO ", &log_line);
+ 		enum login_proxy_failure_type failure_type =
+-			LOGIN_PROXY_FAILURE_TYPE_AUTH;
++			LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED;
+ #define STR_NO_IMAP_RESP_CODE_AUTHFAILED "NO ["IMAP_RESP_CODE_AUTHFAILED"]"
+ 		if (str_begins_with(line, STR_NO_IMAP_RESP_CODE_AUTHFAILED)) {
+ 			/* the remote sent a generic "authentication failed"
+@@ -586,7 +586,7 @@ imap_proxy_send_failure_reply(struct ima
+ 		client_send_raw(&imap_client->common, t_strconcat(
+ 			imap_client->cmd_tag, " NO ", reason, "\r\n", NULL));
+ 		break;
+-	case LOGIN_PROXY_FAILURE_TYPE_AUTH:
++	case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
+ 		/* reply was already sent */
+ 		break;
+ 	}
+Index: trixie/src/login-common/client-common-auth.c
+===================================================================
+--- trixie.orig/src/login-common/client-common-auth.c
++++ trixie/src/login-common/client-common-auth.c
+@@ -426,7 +426,7 @@ proxy_redirect_reauth_callback(struct au
+ 			/* Disconnect from the original backend */
+ 			login_proxy_failed(client->login_proxy,
+ 				login_proxy_get_event(client->login_proxy),
+-				LOGIN_PROXY_FAILURE_TYPE_AUTH,
++				LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED,
+ 				t_strdup_printf("Redirected to %s", reply.proxy.host));
+ 			return;
+ 		}
+Index: trixie/src/login-common/client-common.c
+===================================================================
+--- trixie.orig/src/login-common/client-common.c
++++ trixie/src/login-common/client-common.c
+@@ -1385,7 +1385,7 @@ bool client_get_extra_disconnect_reason(
+ 			event_reason = "protocol_failure";
+ 			last_reason = "protocol failure";
+ 			break;
+-		case LOGIN_PROXY_FAILURE_TYPE_AUTH:
++		case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
+ 			event_reason = "auth_failed";
+ 			last_reason = "authentication failure";
+ 			break;
+Index: trixie/src/login-common/login-proxy.c
+===================================================================
+--- trixie.orig/src/login-common/login-proxy.c
++++ trixie/src/login-common/login-proxy.c
+@@ -829,7 +829,7 @@ bool login_proxy_failed(struct login_pro
+ 	case LOGIN_PROXY_FAILURE_TYPE_PROTOCOL:
+ 		log_prefix = "Remote server sent invalid input: ";
+ 		break;
+-	case LOGIN_PROXY_FAILURE_TYPE_AUTH:
++	case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
+ 		log_prefix = "";
+ 		try_reconnect = FALSE;
+ 		break;
+@@ -854,7 +854,7 @@ bool login_proxy_failed(struct login_pro
+ 		return TRUE;
+ 	}
+ 
+-	if (type != LOGIN_PROXY_FAILURE_TYPE_AUTH &&
++	if (type != LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED &&
+ 	    type != LOGIN_PROXY_FAILURE_TYPE_AUTH_TEMPFAIL)
+ 		e_error(event, "%s%s", log_prefix, reason);
+ 	else if (proxy->client->set->auth_verbose)
+Index: trixie/src/login-common/login-proxy.h
+===================================================================
+--- trixie.orig/src/login-common/login-proxy.h
++++ trixie/src/login-common/login-proxy.h
+@@ -34,7 +34,7 @@ enum login_proxy_failure_type {
+ 	LOGIN_PROXY_FAILURE_TYPE_PROTOCOL,
+ 	/* Authentication failed to backend. The LOGIN/AUTH command reply was
+ 	   already sent to the client. */
+-	LOGIN_PROXY_FAILURE_TYPE_AUTH,
++	LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED,
+ 	/* Authentication failed with a temporary failure code. Attempting it
+ 	   again might work. */
+ 	LOGIN_PROXY_FAILURE_TYPE_AUTH_TEMPFAIL,
+Index: trixie/src/pop3-login/pop3-proxy.c
+===================================================================
+--- trixie.orig/src/pop3-login/pop3-proxy.c
++++ trixie/src/pop3-login/pop3-proxy.c
+@@ -322,7 +322,7 @@ int pop3_proxy_parse_line(struct client
+ 	   shouldn't be a real problem since of course everyone will
+ 	   be using only Dovecot as their backend :) */
+ 	enum login_proxy_failure_type failure_type =
+-		LOGIN_PROXY_FAILURE_TYPE_AUTH;
++		LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED;
+ 	if (!str_begins_with(line, "-ERR ")) {
+ 		client_send_reply(client, POP3_CMD_REPLY_ERROR,
+ 				  AUTH_FAILED_MSG);
+@@ -373,7 +373,7 @@ pop3_proxy_send_failure_reply(struct cli
+ 		/* [SYS/TEMP] prefix is already in the reason string */
+ 		client_send_reply(client, POP3_CMD_REPLY_ERROR, reason);
+ 		break;
+-	case LOGIN_PROXY_FAILURE_TYPE_AUTH:
++	case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
+ 		/* reply was already sent */
+ 		break;
+ 	}
+Index: trixie/src/submission-login/submission-proxy.c
+===================================================================
+--- trixie.orig/src/submission-login/submission-proxy.c
++++ trixie/src/submission-login/submission-proxy.c
+@@ -693,7 +693,7 @@ int submission_proxy_parse_line(struct c
+ 	   shouldn't be a real problem since of course everyone will
+ 	   be using only Dovecot as their backend :) */
+ 	enum login_proxy_failure_type failure_type =
+-		LOGIN_PROXY_FAILURE_TYPE_AUTH;
++		LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED;
+ 	if ((status / 100) == 4)
+ 		failure_type = LOGIN_PROXY_FAILURE_TYPE_AUTH_TEMPFAIL;
+ 	else if (!submission_proxy_handle_redirect(
+@@ -749,7 +749,7 @@ submission_proxy_send_failure_reply(stru
+ 		i_assert(subm_client->proxy_reply != NULL);
+ 		smtp_server_reply_submit(subm_client->proxy_reply);
+ 		break;
+-	case LOGIN_PROXY_FAILURE_TYPE_AUTH:
++	case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
+ 		/* reply was already sent */
+ 		i_assert(cmd == NULL);
+ 		break;

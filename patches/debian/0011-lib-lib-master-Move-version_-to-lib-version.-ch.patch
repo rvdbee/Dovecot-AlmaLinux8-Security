@@ -1,0 +1,591 @@
+From 0e7ba48c290b251b2f264192dd559b72d48a8005 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Sun, 5 Oct 2025 18:49:13 +0300
+Subject: [PATCH 11/12] lib, lib-master: Move version_*() to lib/version.[ch]
+
+---
+ src/anvil/anvil-connection.c                  |  1 +
+ src/config/config-connection.c                |  1 +
+ src/config/config-parser.c                    |  3 +-
+ src/config/old-set-parser.c                   |  2 +-
+ src/doveadm/client-connection-tcp.c           |  2 +-
+ src/doveadm/doveadm-penalty.c                 |  2 +-
+ src/doveadm/doveadm-stats.c                   |  2 +-
+ src/doveadm/doveadm-util.c                    |  1 +
+ src/doveadm/doveadm-who.c                     |  2 +-
+ src/doveadm/dsync/dsync-ibc-stream.c          |  2 +-
+ src/imap-urlauth-login/imap-urlauth-login.c   |  2 +-
+ src/imap/imap-client-hibernate.c              |  2 +-
+ src/lib-doveadm/doveadm-client.c              |  2 +-
+ src/lib-master/Makefile.am                    |  5 --
+ src/lib-master/master-service-settings.c      |  1 +
+ src/lib-master/master-service.c               | 85 ------------------
+ src/lib-master/master-service.h               | 15 ----
+ src/lib/Makefile.am                           |  3 +
+ src/lib/test-lib.inc                          |  1 +
+ .../test-version.c}                           | 16 ++--
+ src/lib/version.c                             | 90 +++++++++++++++++++
+ src/lib/version.h                             | 19 ++++
+ src/util/script-login.c                       |  1 +
+ src/util/script.c                             |  1 +
+ 24 files changed, 136 insertions(+), 125 deletions(-)
+ rename src/{lib-master/test-master-service.c => lib/test-version.c} (83%)
+ create mode 100644 src/lib/version.c
+ create mode 100644 src/lib/version.h
+
+diff --git a/src/anvil/anvil-connection.c b/src/anvil/anvil-connection.c
+index 13c57bf3e7..9cd44563ed 100644
+--- a/src/anvil/anvil-connection.c
++++ b/src/anvil/anvil-connection.c
+@@ -11,6 +11,7 @@
+ #include "connection.h"
+ #include "str.h"
+ #include "strescape.h"
++#include "version.h"
+ #include "master-service.h"
+ #include "master-interface.h"
+ #include "connect-limit.h"
+diff --git a/src/config/config-connection.c b/src/config/config-connection.c
+index d9e0a13207..265c702601 100644
+--- a/src/config/config-connection.c
++++ b/src/config/config-connection.c
+@@ -7,6 +7,7 @@
+ #include "ostream.h"
+ #include "ostream-unix.h"
+ #include "strescape.h"
++#include "version.h"
+ #include "settings-parser.h"
+ #include "master-service.h"
+ #include "master-service-settings.h"
+diff --git a/src/config/config-parser.c b/src/config/config-parser.c
+index 55e124e88b..07dca715f9 100644
+--- a/src/config/config-parser.c
++++ b/src/config/config-parser.c
+@@ -9,9 +9,9 @@
+ #include "strescape.h"
+ #include "istream.h"
+ #include "module-dir.h"
++#include "version.h"
+ #include "settings.h"
+ #include "service-settings.h"
+-#include "master-service.h"
+ #include "master-service-settings.h"
+ #include "all-settings.h"
+ #include "old-set-parser.h"
+@@ -22,6 +22,7 @@
+ 
+ #include "default-settings-import.h"
+ 
++#include <stdio.h>
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <time.h>
+diff --git a/src/config/old-set-parser.c b/src/config/old-set-parser.c
+index 4ae8506dc7..ee2cb513c9 100644
+--- a/src/config/old-set-parser.c
++++ b/src/config/old-set-parser.c
+@@ -2,7 +2,7 @@
+ 
+ #include "lib.h"
+ #include "array.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "settings-history.h"
+ #include "config-parser-private.h"
+ #include "old-set-parser.h"
+diff --git a/src/doveadm/client-connection-tcp.c b/src/doveadm/client-connection-tcp.c
+index 9299596f29..936bb03f01 100644
+--- a/src/doveadm/client-connection-tcp.c
++++ b/src/doveadm/client-connection-tcp.c
+@@ -8,9 +8,9 @@
+ #include "istream.h"
+ #include "ostream.h"
+ #include "strescape.h"
++#include "version.h"
+ #include "iostream-ssl.h"
+ #include "ostream-multiplex.h"
+-#include "master-service.h"
+ #include "master-service-ssl.h"
+ #include "mail-storage-service.h"
+ #include "doveadm-util.h"
+diff --git a/src/doveadm/doveadm-penalty.c b/src/doveadm/doveadm-penalty.c
+index 8a098b3453..71a997e2e8 100644
+--- a/src/doveadm/doveadm-penalty.c
++++ b/src/doveadm/doveadm-penalty.c
+@@ -7,7 +7,7 @@
+ #include "hash.h"
+ #include "strescape.h"
+ #include "time-util.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "doveadm.h"
+ #include "doveadm-print.h"
+ 
+diff --git a/src/doveadm/doveadm-stats.c b/src/doveadm/doveadm-stats.c
+index bd7552211a..87aef26a89 100644
+--- a/src/doveadm/doveadm-stats.c
++++ b/src/doveadm/doveadm-stats.c
+@@ -6,7 +6,7 @@
+ #include "str.h"
+ #include "strescape.h"
+ #include "write-full.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "doveadm.h"
+ #include "doveadm-print.h"
+ #include "stats-settings.h"
+diff --git a/src/doveadm/doveadm-util.c b/src/doveadm/doveadm-util.c
+index c21dbee6c0..4bea2437cc 100644
+--- a/src/doveadm/doveadm-util.c
++++ b/src/doveadm/doveadm-util.c
+@@ -7,6 +7,7 @@
+ #include "ostream.h"
+ #include "net.h"
+ #include "time-util.h"
++#include "version.h"
+ #include "master-service.h"
+ #include "module-dir.h"
+ #include "doveadm-settings.h"
+diff --git a/src/doveadm/doveadm-who.c b/src/doveadm/doveadm-who.c
+index ecdbb88bc7..29172afba0 100644
+--- a/src/doveadm/doveadm-who.c
++++ b/src/doveadm/doveadm-who.c
+@@ -8,7 +8,7 @@
+ #include "hash.h"
+ #include "str.h"
+ #include "strescape.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "doveadm.h"
+ #include "doveadm-print.h"
+ #include "doveadm-who.h"
+diff --git a/src/doveadm/dsync/dsync-ibc-stream.c b/src/doveadm/dsync/dsync-ibc-stream.c
+index 957c569cee..472d1fc517 100644
+--- a/src/doveadm/dsync/dsync-ibc-stream.c
++++ b/src/doveadm/dsync/dsync-ibc-stream.c
+@@ -10,7 +10,7 @@
+ #include "ostream.h"
+ #include "str.h"
+ #include "strescape.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "mail-cache.h"
+ #include "mail-storage-private.h"
+ #include "dsync-serializer.h"
+diff --git a/src/imap-urlauth-login/imap-urlauth-login.c b/src/imap-urlauth-login/imap-urlauth-login.c
+index 23a76f6c81..68b4aab159 100644
+--- a/src/imap-urlauth-login/imap-urlauth-login.c
++++ b/src/imap-urlauth-login/imap-urlauth-login.c
+@@ -8,7 +8,7 @@
+ #include "ioloop.h"
+ #include "istream.h"
+ #include "ostream.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "auth-client.h"
+ #include "client-common.h"
+ 
+diff --git a/src/imap/imap-client-hibernate.c b/src/imap/imap-client-hibernate.c
+index ade5d250ea..067b984cc0 100644
+--- a/src/imap/imap-client-hibernate.c
++++ b/src/imap/imap-client-hibernate.c
+@@ -9,7 +9,7 @@
+ #include "base64.h"
+ #include "str.h"
+ #include "strescape.h"
+-#include "master-service.h"
++#include "version.h"
+ #include "compression.h"
+ #include "mailbox-watch.h"
+ #include "imap-state.h"
+diff --git a/src/lib-doveadm/doveadm-client.c b/src/lib-doveadm/doveadm-client.c
+index 47b09f677f..6d570169ec 100644
+--- a/src/lib-doveadm/doveadm-client.c
++++ b/src/lib-doveadm/doveadm-client.c
+@@ -10,8 +10,8 @@
+ #include "ostream-dot.h"
+ #include "str.h"
+ #include "strescape.h"
++#include "version.h"
+ #include "iostream-ssl.h"
+-#include "master-service.h"
+ #include "doveadm-protocol.h"
+ #include "doveadm-client.h"
+ #include "dns-lookup.h"
+diff --git a/src/lib-master/Makefile.am b/src/lib-master/Makefile.am
+index d6fe251e43..8939f759de 100644
+--- a/src/lib-master/Makefile.am
++++ b/src/lib-master/Makefile.am
+@@ -47,7 +47,6 @@ pkginc_lib_HEADERS = $(headers)
+ 
+ test_programs = \
+ 	test-event-stats \
+-	test-master-service \
+ 	test-master-service-settings
+ 
+ noinst_PROGRAMS = $(test_programs)
+@@ -71,10 +70,6 @@ test_event_stats_SOURCES = test-event-stats.c
+ test_event_stats_LDADD = $(test_libs)
+ test_event_stats_DEPENDENCIES = $(test_deps)
+ 
+-test_master_service_SOURCES = test-master-service.c
+-test_master_service_LDADD = $(test_libs)
+-test_master_service_DEPENDENCIES = $(test_deps)
+-
+ test_master_service_settings_SOURCES = test-master-service-settings.c
+ test_master_service_settings_LDADD = $(test_libs)
+ test_master_service_settings_DEPENDENCIES = $(test_deps)
+diff --git a/src/lib-master/master-service-settings.c b/src/lib-master/master-service-settings.c
+index 71438c0c4f..4194c19fab 100644
+--- a/src/lib-master/master-service-settings.c
++++ b/src/lib-master/master-service-settings.c
+@@ -11,6 +11,7 @@
+ #include "eacces-error.h"
+ #include "env-util.h"
+ #include "execv-const.h"
++#include "version.h"
+ #include "settings.h"
+ #include "stats-client.h"
+ #include "master-service-private.h"
+diff --git a/src/lib-master/master-service.c b/src/lib-master/master-service.c
+index a18cb39dbe..8f2ccacee1 100644
+--- a/src/lib-master/master-service.c
++++ b/src/lib-master/master-service.c
+@@ -2035,91 +2035,6 @@ void master_status_update(struct master_service *service)
+ 	master_status_send(service, important_update);
+ }
+ 
+-bool version_string_verify(const char *line, const char *service_name,
+-			   unsigned int major_version)
+-{
+-	unsigned int minor_version;
+-
+-	return version_string_verify_full(line, service_name,
+-					  major_version, &minor_version);
+-}
+-
+-bool version_string_verify_full(const char *line, const char *service_name,
+-				unsigned int major_version,
+-				unsigned int *minor_version_r)
+-{
+-	size_t service_name_len = strlen(service_name);
+-	bool ret;
+-
+-	if (!str_begins(line, "VERSION\t", &line))
+-		return FALSE;
+-
+-	if (strncmp(line, service_name, service_name_len) != 0 ||
+-	    line[service_name_len] != '\t')
+-		return FALSE;
+-	line += service_name_len + 1;
+-
+-	T_BEGIN {
+-		const char *p = strchr(line, '\t');
+-
+-		if (p == NULL)
+-			ret = FALSE;
+-		else {
+-			ret = str_uint_equals(t_strdup_until(line, p),
+-					      major_version);
+-			if (str_to_uint(p+1, minor_version_r) < 0)
+-				ret = FALSE;
+-		}
+-	} T_END;
+-	return ret;
+-}
+-
+-int version_cmp(const char *version1, const char *version2)
+-{
+-	unsigned int v1, v2;
+-
+-	do {
+-		if (str_parse_uint(version1, &v1, &version1) < 0)
+-			i_unreached();
+-		if (str_parse_uint(version2, &v2, &version2) < 0)
+-			i_unreached();
+-		if (*version1 == '.')
+-			version1++;
+-		else
+-			i_assert(*version1 == '\0');
+-		if (*version2 == '.')
+-			version2++;
+-		else
+-			i_assert(*version2 == '\0');
+-
+-		if (v1 < v2)
+-			return -1;
+-		if (v1 > v2)
+-			return 1;
+-	} while (*version1 != '\0' && *version2 != '\0');
+-
+-	if (*version1 != '\0')
+-		return 1;
+-	if (*version2 != '\0')
+-		return -1;
+-	return 0;
+-}
+-
+-bool version_is_valid(const char *version)
+-{
+-	unsigned int i;
+-
+-	for (i = 0; version[i] != '\0'; i++) {
+-		if (version[i] == '.') {
+-			if (i == 0 || version[i-1] == '.' ||
+-			    version[i+1] == '\0')
+-				return FALSE;
+-		} else if (version[i] < '0' || version[i] > '9')
+-			return FALSE;
+-	}
+-	return i > 0;
+-}
+-
+ void master_service_set_process_shutdown_filter(struct master_service *service,
+ 						struct event_filter *filter)
+ {
+diff --git a/src/lib-master/master-service.h b/src/lib-master/master-service.h
+index 1dca3a6403..6c13ddaca7 100644
+--- a/src/lib-master/master-service.h
++++ b/src/lib-master/master-service.h
+@@ -308,21 +308,6 @@ void master_service_deinit(struct master_service **service);
+  */
+ void master_service_deinit_forked(struct master_service **_service);
+ 
+-/* Returns TRUE if line contains compatible service name and major version.
+-   The line is expected to be in format:
+-   VERSION <tab> service_name <tab> major version <tab> minor version */
+-bool version_string_verify(const char *line, const char *service_name,
+-			   unsigned int major_version);
+-/* Same as version_string_verify(), but return the minor version. */
+-bool version_string_verify_full(const char *line, const char *service_name,
+-				unsigned int major_version,
+-				unsigned int *minor_version_r);
+-/* Compare number[.number[...]] style version numbers. Assert-crash if the
+-   version strings are invalid. */
+-int version_cmp(const char *version1, const char *version2);
+-/* Returns TRUE if version string is a valid number[.number[...]] string. */
+-bool version_is_valid(const char *version);
+-
+ /* Sets process shutdown filter */
+ void master_service_set_process_shutdown_filter(struct master_service *service,
+ 						struct event_filter *filter);
+diff --git a/src/lib/Makefile.am b/src/lib/Makefile.am
+index eb9b9ddda3..45a4f1160e 100644
+--- a/src/lib/Makefile.am
++++ b/src/lib/Makefile.am
+@@ -197,6 +197,7 @@ liblib_la_SOURCES = \
+ 	uri-util.c \
+ 	utc-offset.c \
+ 	utc-mktime.c \
++	version.c \
+ 	wildcard-match.c \
+ 	write-full.c
+ 
+@@ -358,6 +359,7 @@ headers = \
+ 	uri-util.h \
+ 	utc-offset.h \
+ 	utc-mktime.h \
++	version.h \
+ 	wildcard-match.h \
+ 	write-full.h
+ 
+@@ -464,6 +466,7 @@ test_lib_SOURCES = \
+ 	test-unichar.c \
+ 	test-utc-mktime.c \
+ 	test-uri.c \
++	test-version.c \
+ 	test-wildcard-match.c
+ 
+ test_headers = \
+diff --git a/src/lib/test-lib.inc b/src/lib/test-lib.inc
+index 2fceca2f9b..52259e4b96 100644
+--- a/src/lib/test-lib.inc
++++ b/src/lib/test-lib.inc
+@@ -109,4 +109,5 @@ TEST(test_time_util)
+ TEST(test_unichar)
+ TEST(test_uri)
+ TEST(test_utc_mktime)
++TEST(test_version)
+ TEST(test_wildcard_match)
+diff --git a/src/lib-master/test-master-service.c b/src/lib/test-version.c
+similarity index 83%
+rename from src/lib-master/test-master-service.c
+rename to src/lib/test-version.c
+index f30b250628..e938333f08 100644
+--- a/src/lib-master/test-master-service.c
++++ b/src/lib/test-version.c
+@@ -1,7 +1,7 @@
+-/* Copyright (c) 2023 Dovecot authors, see the included COPYING file */
++/* Copyright (c) 2023-2025 Dovecot authors, see the included COPYING file */
+ 
+-#include "lib.h"
+-#include "master-service.h"
++#include "test-lib.h"
++#include "version.h"
+ #include "test-common.h"
+ 
+ static void test_version_is_valid(void)
+@@ -56,12 +56,8 @@ static void test_version_cmp(void)
+ 	test_end();
+ }
+ 
+-int main(void)
++void test_version(void)
+ {
+-	static void (*const test_functions[])(void) = {
+-		test_version_is_valid,
+-		test_version_cmp,
+-		NULL
+-	};
+-	return test_run(test_functions);
++	test_version_is_valid();
++	test_version_cmp();
+ }
+diff --git a/src/lib/version.c b/src/lib/version.c
+new file mode 100644
+index 0000000000..f8bec420ab
+--- /dev/null
++++ b/src/lib/version.c
+@@ -0,0 +1,90 @@
++/* Copyright (c) 2005-2025 Dovecot authors, see the included COPYING file */
++
++#include "lib.h"
++#include "version.h"
++
++bool version_string_verify(const char *line, const char *service_name,
++			   unsigned int major_version)
++{
++	unsigned int minor_version;
++
++	return version_string_verify_full(line, service_name,
++					  major_version, &minor_version);
++}
++
++bool version_string_verify_full(const char *line, const char *service_name,
++				unsigned int major_version,
++				unsigned int *minor_version_r)
++{
++	size_t service_name_len = strlen(service_name);
++	bool ret;
++
++	if (!str_begins(line, "VERSION\t", &line))
++		return FALSE;
++
++	if (strncmp(line, service_name, service_name_len) != 0 ||
++	    line[service_name_len] != '\t')
++		return FALSE;
++	line += service_name_len + 1;
++
++	T_BEGIN {
++		const char *p = strchr(line, '\t');
++
++		if (p == NULL)
++			ret = FALSE;
++		else {
++			ret = str_uint_equals(t_strdup_until(line, p),
++					      major_version);
++			if (str_to_uint(p+1, minor_version_r) < 0)
++				ret = FALSE;
++		}
++	} T_END;
++	return ret;
++}
++
++int version_cmp(const char *version1, const char *version2)
++{
++	unsigned int v1, v2;
++
++	do {
++		if (str_parse_uint(version1, &v1, &version1) < 0)
++			i_unreached();
++		if (str_parse_uint(version2, &v2, &version2) < 0)
++			i_unreached();
++		if (*version1 == '.')
++			version1++;
++		else
++			i_assert(*version1 == '\0');
++		if (*version2 == '.')
++			version2++;
++		else
++			i_assert(*version2 == '\0');
++
++		if (v1 < v2)
++			return -1;
++		if (v1 > v2)
++			return 1;
++	} while (*version1 != '\0' && *version2 != '\0');
++
++	if (*version1 != '\0')
++		return 1;
++	if (*version2 != '\0')
++		return -1;
++	return 0;
++}
++
++bool version_is_valid(const char *version)
++{
++	unsigned int i;
++
++	for (i = 0; version[i] != '\0'; i++) {
++		if (version[i] == '.') {
++			if (i == 0 || version[i-1] == '.' ||
++			    version[i+1] == '\0')
++				return FALSE;
++		} else if (version[i] < '0' || version[i] > '9')
++			return FALSE;
++	}
++	return i > 0;
++}
++
+diff --git a/src/lib/version.h b/src/lib/version.h
+new file mode 100644
+index 0000000000..f305f7f4e1
+--- /dev/null
++++ b/src/lib/version.h
+@@ -0,0 +1,19 @@
++#ifndef VERSION_H
++#define VERSION_H
++
++/* Returns TRUE if line contains compatible service name and major version.
++   The line is expected to be in format:
++   VERSION <tab> service_name <tab> major version <tab> minor version */
++bool version_string_verify(const char *line, const char *service_name,
++			   unsigned int major_version);
++/* Same as version_string_verify(), but return the minor version. */
++bool version_string_verify_full(const char *line, const char *service_name,
++				unsigned int major_version,
++				unsigned int *minor_version_r);
++/* Compare number[.number[...]] style version numbers. Assert-crash if the
++   version strings are invalid. */
++int version_cmp(const char *version1, const char *version2);
++/* Returns TRUE if version string is a valid number[.number[...]] string. */
++bool version_is_valid(const char *version);
++
++#endif
+diff --git a/src/util/script-login.c b/src/util/script-login.c
+index ed356747dc..4df7f23174 100644
+--- a/src/util/script-login.c
++++ b/src/util/script-login.c
+@@ -7,6 +7,7 @@
+ #include "restrict-access.h"
+ #include "str.h"
+ #include "strescape.h"
++#include "version.h"
+ #include "settings-parser.h"
+ #include "mail-storage-service.h"
+ #include "master-interface.h"
+diff --git a/src/util/script.c b/src/util/script.c
+index 5838cdad31..391b87bc06 100644
+--- a/src/util/script.c
++++ b/src/util/script.c
+@@ -8,6 +8,7 @@
+ #include "execv-const.h"
+ #include "write-full.h"
+ #include "restrict-access.h"
++#include "version.h"
+ #include "master-interface.h"
+ #include "master-service.h"
+ 
+-- 
+2.47.3
+

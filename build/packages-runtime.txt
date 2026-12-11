@@ -1,0 +1,14 @@
+# Runtime-bibliotheken die de gebouwde binaries nodig hebben (officiële
+# AlmaLinux 8-pakketten, normaal al aanwezig op een DirectAdmin-server).
+# Wordt in de testjob gecontroleerd met ldd: niets mag ontbreken.
+glibc
+libxcrypt
+openssl-libs
+pam
+openldap
+libicu
+zlib
+bzip2-libs
+lz4-libs
+libzstd
+libcap

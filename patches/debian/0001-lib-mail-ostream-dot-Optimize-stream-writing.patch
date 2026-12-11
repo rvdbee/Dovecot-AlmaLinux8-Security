@@ -1,0 +1,60 @@
+From e94a6c3cb984f9d1e5fe51714ea5015205d79fd1 Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Mon, 26 Jan 2026 14:55:08 +0200
+Subject: [PATCH] lib-mail: ostream-dot - Optimize stream writing
+
+Use i_memcspn() to figure out how much we can skip.
+---
+ src/lib-mail/ostream-dot.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+Index: trixie/src/lib-mail/ostream-dot.c
+===================================================================
+--- trixie.orig/src/lib-mail/ostream-dot.c
++++ trixie/src/lib-mail/ostream-dot.c
+@@ -108,9 +108,17 @@ o_stream_dot_sendv(struct ostream_privat
+ 		for (; p < pend && (size_t)(p-data)+2 < max_bytes; p++) {
+ 			char add = 0;
+ 
++			size = pend - p;
+ 			switch (dstream->state) {
+ 			/* none */
+-			case STREAM_STATE_NONE:
++			case STREAM_STATE_NONE: {
++				size_t maxlen = I_MIN(size, max_bytes - ((size_t)(p - data) + 2));
++				p = CONST_PTR_OFFSET(p, i_memcspn(p, maxlen, "\r\n", 2));
++				i_assert(p <= pend);
++				if (p == pend) {
++					p--;
++					continue;
++				}
+ 				switch (*p) {
+ 				case '\n':
+ 					dstream->state = STREAM_STATE_CRLF;
+@@ -122,8 +130,10 @@ o_stream_dot_sendv(struct ostream_privat
+ 					break;
+ 				}
+ 				break;
++			}
+ 			/* got CR */
+ 			case STREAM_STATE_CR:
++				i_assert(p < pend);
+ 				switch (*p) {
+ 				case '\r':
+ 					break;
+@@ -138,6 +148,7 @@ o_stream_dot_sendv(struct ostream_privat
+ 			/* got CRLF, or the first line */
+ 			case STREAM_STATE_INIT:
+ 			case STREAM_STATE_CRLF:
++				i_assert(p < pend);
+ 				switch (*p) {
+ 				case '\r':
+ 					dstream->state = STREAM_STATE_CR;
+@@ -186,6 +197,7 @@ o_stream_dot_sendv(struct ostream_privat
+ 
+ 		if (max_bytes == 0)
+ 			break;
++		i_assert(p <= pend);
+ 		chunk = ((size_t)(p-data) >= max_bytes ?
+ 				max_bytes : (size_t)(p - data));
+ 		if (chunk > 0) {

@@ -1,0 +1,30 @@
+From ed04e392f97a523dd7bc75161af280df6cf3ce6f Mon Sep 17 00:00:00 2001
+From: Markus Valentin <markus.valentin@open-xchange.com>
+Date: Thu, 23 Apr 2026 13:07:08 +0200
+Subject: [PATCH 2/2] auth: Fix prefixing forward_fields without a value from
+ client
+
+Bare tokens (without '=') were not prefixed, only key=value pairs were.
+In practice this affected forward_fields, where a bare token such as
+'nopassword' would land in extra_fields unprefixed instead of as
+'forward_nopassword', allowing injection of internal auth control fields.
+---
+ src/auth/auth-fields.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/auth/auth-fields.c b/src/auth/auth-fields.c
+index 8b92836588..6e1ccbbcab 100644
+--- a/src/auth/auth-fields.c
++++ b/src/auth/auth-fields.c
+@@ -125,7 +125,7 @@ static void auth_fields_import_prefixed_args(struct auth_fields *fields,
+ 	for (; *args != NULL; args++) {
+ 		value = strchr(*args, '=');
+ 		if (value == NULL) {
+-			key = *args;
++			key = *prefix != '\0' ? t_strconcat(prefix, *args, NULL) : *args;
+ 		} else {
+ 			key = t_strdup_until(*args, value++);
+ 			if (*prefix != '\0')
+-- 
+2.47.3
+

@@ -1,0 +1,37 @@
+From a8b185e828d1a67ab66efd5c4a7d689e5eef0025 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Tue, 24 Mar 2026 12:03:08 +0200
+Subject: [PATCH 2/2] dsync: Fix escaping mail or attribute value that begins
+ with a "." line
+
+Such a mail or attribute would have escaped the value parameter and the rest
+of the value would have been processed as dsync stream commands.
+---
+ src/doveadm/dsync/dsync-ibc-stream.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/doveadm/dsync/dsync-ibc-stream.c b/src/doveadm/dsync/dsync-ibc-stream.c
+index 0b3038201d..390c9a50c0 100644
+--- a/src/doveadm/dsync/dsync-ibc-stream.c
++++ b/src/doveadm/dsync/dsync-ibc-stream.c
+@@ -1533,7 +1533,7 @@ dsync_ibc_stream_send_mailbox_attribute(struct dsync_ibc *_ibc,
+ 	dsync_ibc_stream_send_string(ibc, str);
+ 
+ 	if (attr->value_stream != NULL) {
+-		ibc->value_output_last = '\0';
++		ibc->value_output_last = '\n';
+ 		ibc->value_output = attr->value_stream;
+ 		i_stream_ref(ibc->value_output);
+ 		(void)dsync_ibc_stream_send_value_stream(ibc);
+@@ -1913,7 +1913,7 @@ dsync_ibc_stream_send_mail(struct dsync_ibc *_ibc,
+ 	dsync_ibc_stream_send_string(ibc, str);
+ 
+ 	if (mail->input != NULL) {
+-		ibc->value_output_last = '\0';
++		ibc->value_output_last = '\n';
+ 		ibc->value_output = mail->input;
+ 		i_stream_ref(ibc->value_output);
+ 		(void)dsync_ibc_stream_send_value_stream(ibc);
+-- 
+2.47.3
+

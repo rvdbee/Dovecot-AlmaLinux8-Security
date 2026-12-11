@@ -1,0 +1,60 @@
+From f269b3d3051044aec31cef888fcf4c9ddd21c227 Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Mon, 23 Feb 2026 14:09:02 +0200
+Subject: [PATCH] lib-compression: istream-lz4 - Try again if no data was
+ decompressed
+
+---
+ src/lib-compression/istream-lz4.c      |  3 ++-
+ src/lib-compression/test-compression.c | 17 +++++++++++++++++
+ 2 files changed, 19 insertions(+), 1 deletion(-)
+
+Index: trixie/src/lib-compression/istream-lz4.c
+===================================================================
+--- trixie.orig/src/lib-compression/istream-lz4.c
++++ trixie/src/lib-compression/istream-lz4.c
+@@ -198,7 +198,8 @@ static ssize_t i_stream_lz4_read(struct
+ 		lz4_read_error(zstream, "corrupted lz4 chunk");
+ 		stream->istream.stream_errno = EINVAL;
+ 		return -1;
+-	}
++	} else if (ret == 0)
++		return i_stream_lz4_read(stream);
+ 	i_assert(ret > 0);
+ 	stream->pos += ret;
+ 	i_assert(stream->pos <= stream->buffer_size);
+Index: trixie/src/lib-compression/test-compression.c
+===================================================================
+--- trixie.orig/src/lib-compression/test-compression.c
++++ trixie/src/lib-compression/test-compression.c
+@@ -1052,6 +1052,11 @@ static const unsigned char lz4_chunk_cra
+ 	 0x32, 0x01, 0xff, 0xff, 0x00, 0x30
+ };
+ 
++static const unsigned char lz4_chunk_eof_03[] = {
++	0x44, 0x6f, 0x76, 0x65, 0x63, 0x6f, 0x74, 0x2d, 0x4c, 0x5a, 0x34, 0x0d,
++	0x2a, 0x9b, 0xc5, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
++};
++
+ static void test_lz4_chunk_size(void)
+ {
+ 	const struct compression_handler *lz4;
+@@ -1088,6 +1093,18 @@ static void test_lz4_chunk_size(void)
+ 
+ 	i_stream_unref(&input);
+ 
++	file_input = test_istream_create_data(lz4_chunk_eof_03,
++					      sizeof(lz4_chunk_eof_03));
++	input = lz4->create_istream(file_input);
++	i_stream_unref(&file_input);
++	i_stream_read(input);
++
++	/* no error, but no content either */
++	test_assert(input->eof);
++	test_assert(input->stream_errno == 0);
++
++	i_stream_unref(&input);
++
+ 	test_end();
+ }
+ 

@@ -1,0 +1,13 @@
+# Bekende fouten in de upstream-testsuite die niets met de patches te maken
+# hebben. Formaat: <onderdeel>|<testbestand>|<subtest>|<reden>
+# Een vermelde subtest mag falen (zichtbare waarschuwing in log en rapport);
+# elke andere fout in hetzelfde testbestand laat de build nog steeds falen.
+#
+# pipe/errors.svtest 'Timeout': lib-program-client zet geen kill-timer als het
+# programma in dezelfde milliseconde start en de invoer afgeleverd krijgt
+# (program-client-local.c: 'if (runtime > 0 && ...)', runtime == 0 -> timeout 0).
+# Dan loopt 'sleep 10' gewoon af en faalt de test. Ongewijzigd in upstream
+# 2.4.5; faalt even vaak in de referentiebuild als in de gepatchte build.
+# Niet relevant voor DA01: de extprograms-plugin (vnd.dovecot.pipe/filter/
+# execute) staat in de DirectAdmin-configuratie niet aan.
+pigeonhole|tests/plugins/extprograms/pipe/errors.svtest|Timeout|upstream-fout in lib-program-client (timeout niet gezet bij runtime 0 ms); extprograms niet in gebruik op DA01

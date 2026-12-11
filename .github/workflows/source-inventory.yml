@@ -1,0 +1,133 @@
+# Inventarisatie en verificatie van alle bronnen (Debian, upstream, DirectAdmin).
+# Alleen-lezen: wijzigt niets in de repository en maakt geen verbinding met DA01.
+name: Broninventarisatie
+
+on:
+  workflow_dispatch:
+  # Hergebruikt door de Security-watch om een nieuwere Debian-revisie te
+  # verifiëren en proefsgewijs toe te passen (zonder iets vast te leggen).
+  workflow_call:
+    inputs:
+      debian_version:
+        description: 'Te controleren Debian-versie (leeg = sources/debian.env)'
+        type: string
+        required: false
+        default: ''
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'sources/**'
+      - 'scripts/inventory/**'
+      - 'scripts/fetch-upstream.sh'
+      - '.github/workflows/source-inventory.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inventory-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debian:
+    name: Debian-bronpakket ophalen en verifiëren
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      # debian:trixie, vastgezet op digest (2026-11-23)
+      image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Debian-bron verifiëren en uitpakken
+        env:
+          DEBIAN_VERSION_OVERRIDE: ${{ inputs.debian_version }}
+        run: scripts/inventory/debian-source.sh . out/debian
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-debian
+          path: |
+            out/debian/dsc
+            out/debian/debian
+            out/debian/*.md
+            out/debian/*.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  upstream:
+    name: Upstream-tarballs ophalen en verifiëren
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Upstream verifiëren
+        run: scripts/fetch-upstream.sh . out/upstream
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-upstream
+          path: |
+            out/upstream/*.tar.gz
+            out/upstream/*.sig
+            out/upstream/*.md
+            out/upstream/*.txt
+            out/upstream/dovecot-key.asc
+          retention-days: 30
+          if-no-files-found: error
+
+  directadmin:
+    name: DirectAdmin CustomBuild inventariseren
+    needs: upstream
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inventory-upstream
+          path: out/upstream
+      - name: DirectAdmin-bronnen inventariseren
+        run: scripts/inventory/directadmin-source.sh . out/directadmin out/upstream
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-directadmin
+          path: |
+            out/directadmin/custombuild
+            out/directadmin/files
+            out/directadmin/*.md
+            out/directadmin/*.sh
+            out/directadmin/*.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+  compare:
+    name: Debian-patches proefsgewijs op upstream toepassen
+    needs: [debian, upstream]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inventory-debian
+          path: out/debian
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inventory-upstream
+          path: out/upstream
+      - name: Vergelijken en patchreeks proberen
+        run: scripts/inventory/compare.sh . out/debian out/upstream out/compare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-compare
+          path: |
+            out/compare/*.md
+            out/compare/*.txt
+            out/compare/apply-logs
+          retention-days: 30

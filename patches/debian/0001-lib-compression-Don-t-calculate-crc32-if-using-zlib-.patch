@@ -1,0 +1,45 @@
+From cac140a9e4e12485bde4348b8a8c94a7a96a6e5e Mon Sep 17 00:00:00 2001
+From: Michael M Slusarz <michael.slusarz@open-xchange.com>
+Date: Sat, 4 Oct 2025 12:04:31 -0600
+Subject: [PATCH] lib-compression: Don't calculate crc32 if using zlib in
+ deflate mode
+
+---
+ src/lib-compression/istream-zlib.c | 8 +++++---
+ src/lib-compression/ostream-zlib.c | 4 +++-
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+Index: trixie/src/lib-compression/istream-zlib.c
+===================================================================
+--- trixie.orig/src/lib-compression/istream-zlib.c
++++ trixie/src/lib-compression/istream-zlib.c
+@@ -264,9 +264,11 @@ static ssize_t i_stream_zlib_read(struct
+ 	ret = inflate(&zstream->zs, Z_SYNC_FLUSH);
+ 
+ 	out_size -= zstream->zs.avail_out;
+-	zstream->crc32 = crc32_data_more(zstream->crc32,
+-					 stream->w_buffer + stream->pos,
+-					 out_size);
++	/* CRC32 is only needed for GZ trailer. */
++	if (zstream->gz)
++		zstream->crc32 = crc32_data_more(zstream->crc32,
++						 stream->w_buffer + stream->pos,
++						 out_size);
+ 	stream->pos += out_size;
+ 
+ 	size_t bytes_consumed = size - zstream->zs.avail_in;
+Index: trixie/src/lib-compression/ostream-zlib.c
+===================================================================
+--- trixie.orig/src/lib-compression/ostream-zlib.c
++++ trixie/src/lib-compression/ostream-zlib.c
+@@ -219,7 +219,9 @@ o_stream_zlib_send_chunk(struct zlib_ost
+ 	}
+ 	size -= zs->avail_in;
+ 
+-	zstream->crc = crc32_data_more(zstream->crc, data, size);
++	/* CRC32 is only needed for GZ trailer. */
++	if (zstream->gz)
++		zstream->crc = crc32_data_more(zstream->crc, data, size);
+ 	zstream->bytes32 += size;
+ 	zstream->flushed = FALSE;
+ 	return size;

@@ -1,0 +1,12 @@
+Index: dovecot/pigeonhole/src/managesieve-login/managesieve-proxy.c
+===================================================================
+--- dovecot.orig/pigeonhole/src/managesieve-login/managesieve-proxy.c
++++ dovecot/pigeonhole/src/managesieve-login/managesieve-proxy.c
+@@ -711,6 +711,7 @@ managesieve_proxy_send_failure_reply(str
+ 				       "TRYLATER", reason);
+ 		break;
+ 	case LOGIN_PROXY_FAILURE_TYPE_AUTH_REPLIED:
++	case LOGIN_PROXY_FAILURE_TYPE_AUTH_LIMIT_REACHED_REPLIED:
+ 		/* reply was already sent */
+ 		break;
+ 	}

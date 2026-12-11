@@ -1,0 +1,53 @@
+From 4d0cbfe6260d567ebc34a747c29bb4e140124d93 Mon Sep 17 00:00:00 2001
+From: Stephan Bosch <stephan.bosch@open-xchange.com>
+Date: Wed, 4 Mar 2026 21:53:36 +0100
+Subject: [PATCH] lib-sieve: sieve-storage - Fix panic caused by flawed
+ detection of personal storage type
+
+Recent commit d82c2e624e4a9c364a6fa58fad0938ae5578660c added the is_personal
+flag, but it is assigned too late. Fix this issue by assigning this flag in the
+earliest allocation function.
+
+This issue commonly surfaces when people forget to set an appropriate type for a
+script storage definition, in which case the "personal" type is the default.
+
+Panic was:
+Panic: file sieve-file-storage-active.c: line 33
+(sieve_file_storage_active_read_link): assertion failed: (fstorage->active_path != NULL)
+---
+ src/lib-sieve/sieve-storage.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+Index: trixie/pigeonhole/src/lib-sieve/sieve-storage.c
+===================================================================
+--- trixie.orig/pigeonhole/src/lib-sieve/sieve-storage.c
++++ trixie/pigeonhole/src/lib-sieve/sieve-storage.c
+@@ -232,6 +232,9 @@ sieve_storage_alloc_from_class(struct si
+ 			storage->pool, "auto:", storage->type, NULL);
+ 	}
+ 
++	if (strcasecmp(script_type, SIEVE_STORAGE_TYPE_PERSONAL) == 0)
++		storage->is_personal = TRUE;
++
+ 	storage->event = event;
+ 	event_ref(event);
+ 
+@@ -772,8 +775,8 @@ int sieve_storage_create_personal(struct
+ 					SIEVE_STORAGE_TYPE_PERSONAL, flags,
+ 					&storage, error_code_r, NULL);
+ 	if (ret == 0) {
++		i_assert(storage->is_personal);
+ 		(void)sieve_storage_sync_init(storage, user);
+-		storage->is_personal = TRUE;
+ 	} else if (*error_code_r != SIEVE_ERROR_TEMP_FAILURE &&
+ 		   (flags & SIEVE_STORAGE_FLAG_SYNCHRONIZING) == 0 &&
+ 		   (flags & SIEVE_STORAGE_FLAG_READWRITE) == 0) {
+@@ -1894,7 +1897,7 @@ bool sieve_storage_is_default(const stru
+ 
+ bool sieve_storage_is_personal(struct sieve_storage *storage)
+ {
+-	return (strcasecmp(storage->type, SIEVE_STORAGE_TYPE_PERSONAL) == 0);
++	return storage->is_personal;
+ }
+ 
+ /*

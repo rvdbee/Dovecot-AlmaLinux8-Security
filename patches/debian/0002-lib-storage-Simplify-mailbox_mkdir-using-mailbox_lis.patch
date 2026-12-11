@@ -1,0 +1,31 @@
+From 01b4ddd1de4b5bfd499891f4b3592880b02c3854 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Tue, 23 Jun 2026 15:26:51 +0000
+Subject: [PATCH 2/2] lib-storage: Simplify mailbox_mkdir() using
+ mailbox_list_mkdir_root(NULL)
+
+mailbox_mkdir() looked up the root path via mailbox_list_get_root_forced()
+only to pass it straight to mailbox_list_mkdir_root(). Let mkdir_root()
+resolve the root itself by passing path=NULL, dropping the local variable.
+---
+ src/lib-storage/mail-storage.c | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+Index: trixie/src/lib-storage/mail-storage.c
+===================================================================
+--- trixie.orig/src/lib-storage/mail-storage.c
++++ trixie/src/lib-storage/mail-storage.c
+@@ -3441,12 +3441,10 @@ int mailbox_mkdir(struct mailbox *box, c
+ 		  enum mailbox_list_path_type type)
+ {
+ 	const struct mailbox_permissions *perm = mailbox_get_permissions(box);
+-	const char *root_dir;
+ 
+ 	if (!perm->gid_origin_is_mailbox_path) {
+ 		/* mailbox root directory doesn't exist, create it */
+-		root_dir = mailbox_list_get_root_forced(box->list, type);
+-		if (mailbox_list_mkdir_root(box->list, root_dir, type) < 0) {
++		if (mailbox_list_mkdir_root(box->list, NULL, type) < 0) {
+ 			mail_storage_copy_list_error(box->storage, box->list);
+ 			return -1;
+ 		}

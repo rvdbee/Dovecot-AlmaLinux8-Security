@@ -1,0 +1,35 @@
+From abb51a4040fa21314c54a675cf35c4103e92da9c Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Fri, 29 May 2026 09:28:40 +0300
+Subject: [PATCH 6/6] auth: passdb_sql: connect before expanding query
+ variables
+
+sql_lookup_pass() calls settings_get_params() with an SQL escape func that
+requires a live connection. If the DB is disconnected, the error propagated
+as "Failed to parse configuration" instead of a DB connectivity error.
+
+Call sql_connect() first; fail with "Not connected to database" directly
+if it returns -1.
+---
+ src/auth/passdb-sql.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+Index: trixie/src/auth/passdb-sql.c
+===================================================================
+--- trixie.orig/src/auth/passdb-sql.c
++++ trixie/src/auth/passdb-sql.c
+@@ -183,6 +183,14 @@ static void sql_lookup_pass(struct passd
+ 	const struct passdb_sql_settings *set;
+ 	const char *error;
+ 
++	if (sql_connect(module->db) < 0) {
++		e_error(authdb_event(sql_request->auth_request),
++			"Not connected to database");
++		sql_request->callback.verify_plain(
++			PASSDB_RESULT_INTERNAL_FAILURE,
++			sql_request->auth_request);
++		return;
++	}
+ 	const struct settings_get_params params = {
+ 		.escape_func = passdb_sql_escape,
+ 		.escape_context = module->db,

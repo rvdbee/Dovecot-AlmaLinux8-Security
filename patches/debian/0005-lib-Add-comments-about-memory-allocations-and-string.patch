@@ -1,0 +1,81 @@
+From 626a19e307e915b2c545cad226aa57aec8620906 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Wed, 3 Jun 2026 21:14:51 +0000
+Subject: [PATCH 5/5] lib: Add comments about memory allocations and string
+ functions preserving errno
+
+---
+ src/lib/data-stack.h | 5 +++++
+ src/lib/imem.h       | 3 +++
+ src/lib/mempool.h    | 6 ++++++
+ src/lib/strfuncs.h   | 7 +++++++
+ 4 files changed, 21 insertions(+)
+
+diff --git a/src/lib/data-stack.h b/src/lib/data-stack.h
+index 7ff66c4ef4..e0febe494f 100644
+--- a/src/lib/data-stack.h
++++ b/src/lib/data-stack.h
+@@ -31,6 +31,11 @@
+       overflows.
+ */
+ 
++/* All data stack allocations - t_malloc(), t_malloc0(), t_buffer_get(),
++   t_try_realloc() etc. - preserve errno. It is therefore safe to allocate
++   temporary memory between a failing syscall and reading errno (or
++   formatting "%m"). */
++
+ #ifndef STATIC_CHECKER
+ typedef unsigned int data_stack_frame_t;
+ #else
+diff --git a/src/lib/imem.h b/src/lib/imem.h
+index ed8c2eb581..6635bc018a 100644
+--- a/src/lib/imem.h
++++ b/src/lib/imem.h
+@@ -3,6 +3,9 @@
+ 
+ /* For easy allocation of memory from default memory pool. */
+ 
++/* Like all pool allocations, i_malloc()/i_realloc()/i_free() and the
++   i_strdup*() helpers preserve errno (see mempool.h). */
++
+ extern pool_t default_pool;
+ 
+ #define i_new(type, count) p_new(default_pool, type, count)
+diff --git a/src/lib/mempool.h b/src/lib/mempool.h
+index 3b9872cb20..37ecff4c7c 100644
+--- a/src/lib/mempool.h
++++ b/src/lib/mempool.h
+@@ -19,6 +19,12 @@
+    zeroed, it will cost only a few CPU cycles and may well save some debug
+    time. */
+ 
++/* All pool memory operations - p_malloc(), p_realloc(), p_free() and the
++   p_new()/p_strdup*() helpers built on them - preserve errno. This means an
++   allocation between a failing syscall and reading errno (e.g. when building
++   an error string with "%m") will not clobber errno. The same guarantee holds
++   for the t_* (data stack) and i_* (default pool) allocators. */
++
+ typedef struct pool *pool_t;
+ 
+ struct pool_vfuncs {
+diff --git a/src/lib/strfuncs.h b/src/lib/strfuncs.h
+index 715af58d8e..e6daa14847 100644
+--- a/src/lib/strfuncs.h
++++ b/src/lib/strfuncs.h
+@@ -13,6 +13,13 @@ extern const char *const empty_str_array[];
+ int i_snprintf(char *dest, size_t max_chars, const char *format, ...)
+ 	ATTR_FORMAT(3, 4);
+ 
++/* The p_/t_/i_ strdup, strconcat and *printf helpers below preserve errno.
++   So this pattern is safe - errno still refers to the failed syscall when
++   "%m" is expanded:
++
++     if (syscall(...) < 0)
++             error = t_strdup_printf("syscall() failed: %m"); */
++
+ char *p_strdup(pool_t pool, const char *str) ATTR_MALLOC;
+ void *p_memdup(pool_t pool, const void *data, size_t size) ATTR_MALLOC;
+ /* return NULL if str = "" */
+-- 
+2.39.5
+

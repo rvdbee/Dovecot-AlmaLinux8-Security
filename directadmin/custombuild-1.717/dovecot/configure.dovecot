@@ -1,0 +1,9 @@
+#!/bin/sh
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --with-ldap=yes \
+    --with-pam=yes \
+    --with-lua=no \
+    --with-icu=yes

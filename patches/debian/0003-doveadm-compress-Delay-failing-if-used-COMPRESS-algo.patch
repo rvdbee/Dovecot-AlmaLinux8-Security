@@ -1,0 +1,41 @@
+From 161256a377c194aa8e63c83053c35cdd1ab75eda Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Tue, 7 Jul 2026 14:33:40 +0300
+Subject: [PATCH 3/3] doveadm compress: Delay failing if used COMPRESS
+ algorithm is not supported locally
+
+This command is used in CI tests to verify the server rejects non-DEFLATE
+algorithm.
+---
+ src/doveadm/doveadm-compress.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+Index: trixie/src/doveadm/doveadm-compress.c
+===================================================================
+--- trixie.orig/src/doveadm/doveadm-compress.c
++++ trixie/src/doveadm/doveadm-compress.c
+@@ -123,9 +123,14 @@ client_input_get_compress_algorithm(stru
+ 	if (!str_begins_icase(line, " COMPRESS ", &algorithm))
+ 		return FALSE;
+ 
++	/* Look up the local handler needed to (de)compress the stream once the
++	   server accepts. Don't fail here if the mechanism is unknown or not
++	   compiled in: the server may reject it, and this client must still send
++	   the command to let the server do so. If the server unexpectedly
++	   accepts a mechanism we can't handle, we fail then (see server_input()). */
+ 	if (compression_lookup_handler(t_str_lcase(algorithm),
+ 				       &client->handler) <= 0)
+-		i_fatal("Unsupported compression mechanism: %s", algorithm);
++		client->handler = NULL;
+ 	/* Remember the tag so we can tell whether the server accepted or
+ 	   rejected this COMPRESS command. */
+ 	i_free(client->compress_tag);
+@@ -281,6 +286,8 @@ static void server_input(struct client *
+ 			struct istream *input;
+ 			struct ostream *output;
+ 
++			if (client->handler == NULL)
++				i_fatal("Server accepted unsupported compression mechanism");
+ 			e_info(client->event, "<Compression started>");
+ 			input = client->handler->create_istream(client->input);
+ 			output = client->handler->

@@ -1,0 +1,40 @@
+From b40043ec2e45b79e9cb185009cffadfb1448da7e Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Tue, 24 Mar 2026 12:02:00 +0200
+Subject: [PATCH 1/2] dsync: Avoid potentially excessive data stack growth for
+ mailbox attribute sending
+
+The attribute value can be large.
+---
+ src/doveadm/dsync/dsync-ibc-stream.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/doveadm/dsync/dsync-ibc-stream.c b/src/doveadm/dsync/dsync-ibc-stream.c
+index 472d1fc517..0b3038201d 100644
+--- a/src/doveadm/dsync/dsync-ibc-stream.c
++++ b/src/doveadm/dsync/dsync-ibc-stream.c
+@@ -1492,12 +1492,12 @@ dsync_ibc_stream_send_mailbox_attribute(struct dsync_ibc *_ibc,
+ {
+ 	struct dsync_ibc_stream *ibc = (struct dsync_ibc_stream *)_ibc;
+ 	struct dsync_serializer_encoder *encoder;
+-	string_t *str = t_str_new(128);
+ 	char type[2];
+ 
+ 	if (ibc->minor_version < DSYNC_PROTOCOL_MINOR_HAVE_ATTRIBUTES)
+ 		return;
+ 
++	string_t *str = str_new(default_pool, 128);
+ 	str_append_c(str, items[ITEM_MAILBOX_ATTRIBUTE].chr);
+ 	encoder = dsync_ibc_send_encode_begin(ibc, ITEM_MAILBOX_ATTRIBUTE);
+ 
+@@ -1538,6 +1538,7 @@ dsync_ibc_stream_send_mailbox_attribute(struct dsync_ibc *_ibc,
+ 		i_stream_ref(ibc->value_output);
+ 		(void)dsync_ibc_stream_send_value_stream(ibc);
+ 	}
++	str_free(&str);
+ }
+ 
+ static enum dsync_ibc_recv_ret
+-- 
+2.47.3
+

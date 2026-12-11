@@ -1,0 +1,44 @@
+From ca82388f330be27e015ad4b3c08b0156307cf369 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Tue, 23 Jun 2026 14:59:45 +0000
+Subject: [PATCH 1/2] lib-storage: Allow NULL path in mailbox_list_mkdir_root()
+
+When path is NULL, look up the root directory path of the given type via
+mailbox_list_get_root_path() and create that. If there is no path of the
+requested type, nothing is done. This avoids open-coding the common
+get_root_path() + mkdir_root() pair at call sites.
+---
+ src/lib-storage/mailbox-list.c | 4 ++++
+ src/lib-storage/mailbox-list.h | 4 +++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+Index: trixie/src/lib-storage/mailbox-list.c
+===================================================================
+--- trixie.orig/src/lib-storage/mailbox-list.c
++++ trixie/src/lib-storage/mailbox-list.c
+@@ -1019,6 +1019,10 @@ int mailbox_list_mkdir_root(struct mailb
+ {
+ 	const char *error;
+ 
++	if (path == NULL &&
++	    !mailbox_list_get_root_path(list, type, &path))
++		return 0;
++
+ 	if (mailbox_list_try_mkdir_root(list, path, type, &error) < 0) {
+ 		mailbox_list_set_critical(list, "%s", error);
+ 		return -1;
+Index: trixie/src/lib-storage/mailbox-list.h
+===================================================================
+--- trixie.orig/src/lib-storage/mailbox-list.h
++++ trixie/src/lib-storage/mailbox-list.h
+@@ -177,7 +177,9 @@ void mailbox_list_get_permissions(struct
+ void mailbox_list_get_root_permissions(struct mailbox_list *list,
+ 				       struct mailbox_permissions *permissions_r);
+ /* mkdir() a root directory of given type with proper permissions. The path can
+-   be either the root itself or point to a directory under the root. */
++   be either the root itself or point to a directory under the root. If path is
++   NULL, the root path of the given type is looked up automatically; if there is
++   no such path, nothing is done. */
+ int mailbox_list_mkdir_root(struct mailbox_list *list, const char *path,
+ 			    enum mailbox_list_path_type type);
+ /* Like mailbox_list_mkdir_root(), but don't log an error if it fails. */

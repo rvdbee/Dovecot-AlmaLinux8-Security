@@ -1,0 +1,92 @@
+From e6934c6d1afdcecd63591d7f514ccb39e11d6ada Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Fri, 17 Apr 2026 13:15:54 +0000
+Subject: [PATCH 3/3] lib-storage: thread - Limit ancestor chain traversal
+ depth to prevent O(N^2) CPU usage
+
+The per-message References limit (MAIL_THREAD_REFERENCES_MAX) prevents a
+single crafted message from causing O(N^2) traversals in
+thread_node_has_ancestor(). However, multiple crafted messages each
+containing 1000 References entries can build an arbitrarily deep ancestor
+chain across the mailbox, causing the same quadratic blowup spread over
+many messages: processing email k costs O(k * MAIL_THREAD_REFERENCES_MAX)
+steps, giving O(M^2 * MAIL_THREAD_REFERENCES_MAX) total for M emails.
+
+Fix this by limiting the traversal depth in thread_node_has_ancestor() to
+MAIL_THREAD_REFERENCES_MAX steps. When the limit is reached the link is
+dropped, bounding per-email work to O(MAIL_THREAD_REFERENCES_MAX^2)
+regardless of how deep the chain was built by prior messages.
+---
+ src/lib-storage/index/index-thread-links.c | 31 +++++++++++++++++++---
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib-storage/index/index-thread-links.c b/src/lib-storage/index/index-thread-links.c
+index 9affb8338d..0ce33a0772 100644
+--- a/src/lib-storage/index/index-thread-links.c
++++ b/src/lib-storage/index/index-thread-links.c
+@@ -31,12 +31,24 @@ static uint32_t thread_msg_add(struct mail_thread_cache *cache,
+ 
+ static bool thread_node_has_ancestor(struct mail_thread_cache *cache,
+ 				     const struct mail_thread_node *node,
+-				     const struct mail_thread_node *ancestor)
++				     const struct mail_thread_node *ancestor,
++				     bool *depth_exceeded_r)
+ {
++	unsigned int n = 0;
++
++	*depth_exceeded_r = FALSE;
+ 	while (node != ancestor) {
+ 		if (node->parent_idx == 0)
+ 			return FALSE;
+-
++		if (++n > MAIL_THREAD_REFERENCES_MAX) {
++			/* Ancestor chain is deeper than the per-message
++			   References limit. Multiple crafted messages can build
++			   an arbitrarily deep chain, causing O(N^2) traversals
++			   per email even with the per-message limit. Treat the
++			   link as unsafe to prevent the DoS. */
++			*depth_exceeded_r = TRUE;
++			return FALSE;
++		}
+ 		node = array_idx(&cache->thread_nodes, node->parent_idx);
+ 	}
+ 	return TRUE;
+@@ -47,6 +59,7 @@ static void thread_link_reference(struct mail_thread_cache *cache,
+ {
+ 	struct mail_thread_node *node, *parent, *child;
+ 	uint32_t idx;
++	bool depth_exceeded;
+ 
+ 	i_assert(parent_idx < cache->first_invalid_msgid_str_idx);
+ 
+@@ -62,7 +75,7 @@ static void thread_link_reference(struct mail_thread_cache *cache,
+ 	}
+ 
+ 	child->parent_link_refcount++;
+-	if (thread_node_has_ancestor(cache, parent, child)) {
++	if (thread_node_has_ancestor(cache, parent, child, &depth_exceeded)) {
+ 		if (parent == child) {
+ 			/* loops to itself - ignore */
+ 			return;
+@@ -88,6 +101,18 @@ static void thread_link_reference(struct mail_thread_cache *cache,
+ 			node->child_unref_rebuilds = TRUE;
+ 		} while (node != child);
+ 		return;
++	} else if (depth_exceeded) {
++		/* Ancestor chain exceeded the depth limit; drop this link.
++		   parent_link_refcount was already incremented above and is
++		   intentionally kept that way: mail_thread_unref_link()
++		   walks References blindly at remove time and would hit
++		   i_assert(child->parent_link_refcount > 0) on the matching
++		   edge if we hadn't bumped it here. The trade-off is that
++		   the bumped refcount can leave child->parent_idx attached
++		   to a stale parent if another message later sets a real
++		   parent edge on this child and is then expunged - threading
++		   stays wrong until some other event triggers a rebuild. */
++		return;
+ 	} else if (child->parent_idx == parent_idx) {
+ 		/* The same link already exists */
+ 		return;
+-- 
+2.47.3
+

@@ -1,0 +1,29 @@
+From aba5b8556952dbb47b9ed8b338d170cb73c80ce6 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Thu, 16 Apr 2026 13:27:42 +0200
+Subject: [PATCH 08/12] doveadm: Fix ubsan unsigned integer overflow error
+
+---
+ src/doveadm/doveadm-who.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/doveadm/doveadm-who.c b/src/doveadm/doveadm-who.c
+index 2fbef7bb94..ecdbb88bc7 100644
+--- a/src/doveadm/doveadm-who.c
++++ b/src/doveadm/doveadm-who.c
+@@ -49,10 +49,10 @@ static unsigned int who_user_hash(const struct who_user *user)
+ 	unsigned int hash = str_hash(user->service);
+ 
+ 	if (user->username[0] != '\0')
+-		hash += str_hash(user->username);
++		hash ^= str_hash(user->username);
+ 	else {
+ 		who_user_ip(user, &ip);
+-		hash += net_ip_hash(&ip);
++		hash ^= net_ip_hash(&ip);
+ 	}
+ 	return hash;
+ }
+-- 
+2.47.3
+

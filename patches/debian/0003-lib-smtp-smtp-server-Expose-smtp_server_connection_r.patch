@@ -1,0 +1,51 @@
+From 12fcbfe65431ece3f49d39d553f22001b3b007b6 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Thu, 7 May 2026 10:57:59 +0000
+Subject: [PATCH 3/5] lib-smtp: smtp-server - Expose
+ smtp_server_connection_reply_immediate
+
+The function already existed internally as a way to write a reply directly
+to the output stream, bypassing the per-command reply queue. Make it part
+of the public API so callers that need a reply on the wire before tearing
+the connection down (where queued replies would otherwise be aborted) can
+use it.
+---
+ src/lib-smtp/smtp-server-private.h |  3 ---
+ src/lib-smtp/smtp-server.h         | 10 ++++++++++
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+Index: trixie/src/lib-smtp/smtp-server-private.h
+===================================================================
+--- trixie.orig/src/lib-smtp/smtp-server-private.h
++++ trixie/src/lib-smtp/smtp-server-private.h
+@@ -323,9 +323,6 @@ void smtp_server_connection_reply_lines(
+ 				        unsigned int status,
+ 					const char *enh_code,
+ 					const char *const *text_lines);
+-void smtp_server_connection_reply_immediate(
+-	struct smtp_server_connection *conn, unsigned int status,
+-	const char *fmt, ...) ATTR_FORMAT(3, 4);
+ 
+ void smtp_server_connection_reset_state(struct smtp_server_connection *conn);
+ void smtp_server_connection_set_state(struct smtp_server_connection *conn,
+Index: trixie/src/lib-smtp/smtp-server.h
+===================================================================
+--- trixie.orig/src/lib-smtp/smtp-server.h
++++ trixie/src/lib-smtp/smtp-server.h
+@@ -477,6 +477,16 @@ void smtp_server_connection_set_ssl_stre
+ void smtp_server_connection_close(struct smtp_server_connection **_conn,
+ 				  const char *reason) ATTR_NULL(2);
+ bool smtp_server_connection_is_closed(struct smtp_server_connection *conn);
++/* Send a reply line directly to the output stream, bypassing the per-command
++   reply queue. Useful when the caller is about to close the connection and
++   needs the reply on the wire before close/destroy aborts queued replies.
++   The formatted text must be a single line (no CR/LF); unlike
++   smtp_server_reply_add_text(), this function does not split on \n nor add
++   the SMTP continuation prefix to subsequent lines. */
++void smtp_server_connection_reply_immediate(struct smtp_server_connection *conn,
++					    unsigned int status,
++					    const char *fmt, ...)
++					    ATTR_FORMAT(3, 4);
+ void smtp_server_connection_terminate(struct smtp_server_connection **_conn,
+ 				      const char *enh_code, const char *reason)
+ 				      ATTR_NULL(3);

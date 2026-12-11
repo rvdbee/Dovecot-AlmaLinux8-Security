@@ -1,0 +1,36 @@
+# Bouwafhankelijkheden uit de officiële AlmaLinux 8-repositories (BaseOS,
+# AppStream, PowerTools). Geen EPEL, geen externe repositories.
+gcc
+make
+autoconf
+automake
+libtool
+gettext-devel
+pkgconf-pkg-config
+patch
+perl-interpreter
+perl-version
+diffutils
+file
+findutils
+tar
+gzip
+xz
+bzip2
+gnupg2
+curl
+openssl
+openssl-devel
+pam-devel
+openldap-devel
+libicu-devel
+zlib-devel
+bzip2-devel
+lz4-devel
+libzstd-devel
+libcap-devel
+libxcrypt-devel
+pcre2-devel
+# Tekensetconversie (EUC-JP, ISO-2022-JP, ...) voor de upstream-test
+# "message decoder charset"; op EL8 sinds 8.x een apart subpakket van glibc.
+glibc-gconv-extra

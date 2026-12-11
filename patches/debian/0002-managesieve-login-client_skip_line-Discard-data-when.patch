@@ -1,0 +1,29 @@
+From eee1ecfc512d348f8fb60633b6bd26b1536319da Mon Sep 17 00:00:00 2001
+From: Aki Tuomi <aki.tuomi@open-xchange.com>
+Date: Mon, 25 May 2026 10:38:13 +0000
+Subject: [PATCH 2/2] managesieve-login: client_skip_line() - Discard data when
+ newline is not found
+
+Without this, data without a newline (e.g., from a lone CR protocol violation
+detected by the parser) stays in the buffer indefinitely. This prevents the
+server from ever detecting client disconnect, causing a deadlock where both
+sides wait for the other.
+
+The post-login server-side client_skip_line() in managesieve-client.c already
+handles this correctly by always calling i_stream_skip().
+---
+ src/managesieve-login/client.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+Index: trixie/pigeonhole/src/managesieve-login/client.c
+===================================================================
+--- trixie.orig/pigeonhole/src/managesieve-login/client.c
++++ trixie/pigeonhole/src/managesieve-login/client.c
+@@ -51,6 +51,7 @@ bool client_skip_line(struct managesieve
+ 		}
+ 	}
+ 
++	i_stream_skip(client->input, data_size);
+ 	return FALSE;
+ }
+ 

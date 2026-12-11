@@ -1,0 +1,26 @@
+From a5d06e714ed25a6cb18fd3af99314e94fa080046 Mon Sep 17 00:00:00 2001
+From: Timo Sirainen <timo.sirainen@open-xchange.com>
+Date: Wed, 3 Jun 2026 18:16:38 +0300
+Subject: [PATCH 4/5] acl: dovecot-acl-list is never supposed to be a symlink -
+ use O_NOFOLLOW flag
+
+---
+ src/plugins/acl/acl-backend-vfile-acllist.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/plugins/acl/acl-backend-vfile-acllist.c b/src/plugins/acl/acl-backend-vfile-acllist.c
+index 7dfcfdd393..d291b55594 100644
+--- a/src/plugins/acl/acl-backend-vfile-acllist.c
++++ b/src/plugins/acl/acl-backend-vfile-acllist.c
+@@ -115,7 +115,7 @@ static int acl_backend_vfile_acllist_read(struct acl_backend_vfile *backend)
+ 			return 0;
+ 	}
+ 
+-	fd = open(path, O_RDONLY);
++	fd = open(path, O_RDONLY | O_NOFOLLOW);
+ 	if (fd == -1) {
+ 		if (errno == ENOENT) {
+ 			backend->acllist_mtime = 0;
+-- 
+2.39.5
+
