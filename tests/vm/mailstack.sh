@@ -34,7 +34,7 @@ verify_sig() {  # verify_sig <bestand> <handtekening> <sleutelbestand> <verwacht
 
 echo "::group::Exim ${EXIM_VERSION}: bron ophalen en controleren"
 dnf_check_gpg
-dnf_install gcc make perl-devel perl-ExtUtils-Embed pcre2-devel openssl-devel libdb-devel gnupg2 xz bzip2 \
+dnf_install gcc make patch perl-devel perl-ExtUtils-Embed pcre2-devel openssl-devel libdb-devel gnupg2 xz bzip2 \
   pam-devel libidn2-devel sqlite-devel openldap-devel cyrus-sasl-devel
 T="exim-${EXIM_VERSION}.tar.xz"
 got=0
@@ -49,8 +49,53 @@ rm -rf "$W/exim-${EXIM_VERSION}"; tar -xJf "$W/$T" -C "$W"
 echo "::endgroup::"
 
 echo "::group::Exim bouwen met de Makefile van DirectAdmin"
+echo "Bestanden in het DirectAdmin-pakket voor Exim (alleen namen):"
+( cd "$DA/exim" && find . -type f | sort | sed 's#^\./#  #' )
 cd "$W/exim-${EXIM_VERSION}"
-cp "$DA/exim/Makefile" Local/Makefile
+# Exim-patches uit het DirectAdmin-pakket: toepassen als ze zonder fuzz op
+# deze versie passen (zoals CustomBuild patches voor de actuele versie
+# meelevert); andere worden alleen vermeld.
+for pf in "$IN"/da/patches/exim*.patch; do
+  [ -f "$pf" ] || continue
+  applied=""
+  for lvl in 1 0; do
+    if patch -p"$lvl" --dry-run --fuzz=0 -s < "$pf" > /dev/null 2>&1; then
+      patch -p"$lvl" --fuzz=0 -s < "$pf"; applied=1; break
+    fi
+  done
+  if [ -n "$applied" ]; then
+    echo "DirectAdmin-patch toegepast: $(basename "$pf")"
+    dev "DirectAdmin-patch $(basename "$pf") toegepast op Exim ${EXIM_VERSION}"
+  else
+    echo "DirectAdmin-patch past niet op ${EXIM_VERSION} (niet toegepast): $(basename "$pf")"
+    dev "DirectAdmin-patch $(basename "$pf") past niet zonder fuzz op Exim ${EXIM_VERSION} en is niet toegepast"
+  fi
+done
+if [ -f "$DA/exim/Makefile" ]; then
+  cp "$DA/exim/Makefile" Local/Makefile
+else
+  # Het DirectAdmin-pakket bevat geen Exim-Makefile: CustomBuild stelt die
+  # tijdens de build samen. Hier: src/EDITME met de paden van DirectAdmin
+  # (/usr/sbin/exim, /etc/exim.conf, gebruiker mail, /var/spool/exim,
+  # /var/log/exim) en de onderdelen die de DirectAdmin-configuratie gebruikt.
+  pidf="$(sed -n 's/^PIDFile=//p' "$DA/systemd/exim.service" | head -1)"
+  sed -e 's#^BIN_DIRECTORY=.*#BIN_DIRECTORY=/usr/sbin#' \
+      -e 's#^CONFIGURE_FILE=.*#CONFIGURE_FILE=/etc/exim.conf#' \
+      -e 's#^EXIM_USER=.*#EXIM_USER=ref:mail#' \
+      -e 's#^SPOOL_DIRECTORY=.*#SPOOL_DIRECTORY=/var/spool/exim#' src/EDITME > Local/Makefile
+  {
+    echo "EXIM_GROUP=ref:mail"
+    echo "LOG_FILE_PATH=/var/log/exim/%slog"
+    [ -n "$pidf" ] && echo "PID_FILE_PATH=$pidf"
+    printf '%s\n' USE_OPENSSL=yes "TLS_LIBS=-lssl -lcrypto" USE_DB=yes DBMLIB=-ldb \
+      LOOKUP_DBM=yes LOOKUP_LSEARCH=yes LOOKUP_DNSDB=yes LOOKUP_CDB=yes LOOKUP_DSEARCH=yes LOOKUP_PASSWD=yes \
+      ROUTER_ACCEPT=yes ROUTER_DNSLOOKUP=yes ROUTER_IPLITERAL=yes ROUTER_MANUALROUTE=yes ROUTER_REDIRECT=yes \
+      TRANSPORT_APPENDFILE=yes TRANSPORT_AUTOREPLY=yes TRANSPORT_PIPE=yes TRANSPORT_SMTP=yes TRANSPORT_LMTP=yes \
+      SUPPORT_MAILDIR=yes AUTH_PLAINTEXT=yes AUTH_CRAM_MD5=yes AUTH_DOVECOT=yes HAVE_ICONV=yes \
+      WITH_CONTENT_SCAN=yes SUPPORT_PROXY=yes SUPPORT_SRS=yes EXIM_PERL=perl.o
+  } >> Local/Makefile
+  dev "Geen Exim-Makefile in het DirectAdmin-pakket (CustomBuild stelt die zelf samen): Local/Makefile door de test samengesteld uit src/EDITME met de DirectAdmin-paden${pidf:+ en PID-bestand $pidf}; zonder SPF, DMARC en I18N (bibliotheken niet in de officiële AlmaLinux 8-repo's)"
+fi
 echo "Ingeschakelde onderdelen volgens de DirectAdmin-Makefile (alleen namen):"
 grep -oE '^(SUPPORT|LOOKUP|AUTH|EXPERIMENTAL|ROUTER|TRANSPORT|EXIM_PERL|USE_[A-Z]+|DISABLE)[A-Z0-9_]*' Local/Makefile \
   | sort -u | tr '\n' ' '; echo
@@ -80,15 +125,22 @@ for f in exim.conf exim.pl exim.strings.conf system_filter.exim exim.dkim.conf; 
   [ -f "$DA/exim/$f" ] && install -m 644 "$DA/exim/$f" "/etc/$f"
 done
 chmod 755 /etc/exim.pl
-# Door DirectAdmin gegenereerd (niet in het pakket): alleen opties die
-# exim.conf zelf niet zet, met de waarden die DirectAdmin standaard gebruikt.
+# exim.variables.conf maakt CustomBuild aan uit de standaardwaarden in het
+# pakket. Staat zo'n standaardbestand in het pakket, dan dat; anders alleen
+# de opties die exim.conf zelf niet zet, met de gangbare DirectAdmin-waarden.
 if grep -q 'exim.variables.conf' /etc/exim.conf; then
-  : > /etc/exim.variables.conf
-  for kv in "daemon_smtp_ports=25 : 465 : 587" "tls_on_connect_ports=465" "message_size_limit=50M"; do
-    k="${kv%%=*}"
-    grep -qE "^\s*$k\s*=" /etc/exim.conf || echo "$k = ${kv#*=}" >> /etc/exim.variables.conf
-  done
-  dev "exim.variables.conf door de test aangemaakt (DirectAdmin genereert dit bestand): $(tr '\n' ';' < /etc/exim.variables.conf)"
+  vdef="$(find "$DA/exim" -maxdepth 1 -type f -name 'exim.variables.conf*' | sort | head -1)"
+  if [ -n "$vdef" ]; then
+    install -m 644 "$vdef" /etc/exim.variables.conf
+    echo "exim.variables.conf uit het pakket: $(basename "$vdef")"
+  else
+    : > /etc/exim.variables.conf
+    for kv in "daemon_smtp_ports=25 : 465 : 587" "tls_on_connect_ports=465" "message_size_limit=50M"; do
+      k="${kv%%=*}"
+      grep -qE "^\s*$k\s*=" /etc/exim.conf || echo "$k = ${kv#*=}" >> /etc/exim.variables.conf
+    done
+    dev "exim.variables.conf door de test aangemaakt (niet in het pakket): $(tr '\n' ';' < /etc/exim.variables.conf)"
+  fi
 fi
 # Alle bestanden onder /etc/virtual waar exim.conf naar verwijst: aanmaken
 # (leeg) als ze ontbreken, ook per domein, zoals DirectAdmin dat doet.

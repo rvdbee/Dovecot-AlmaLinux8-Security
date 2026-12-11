@@ -25,7 +25,14 @@ vm_host_setup() {
     | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
   sudo udevadm control --reload-rules
   sudo udevadm trigger --name-match=kvm
-  [ -w /dev/kvm ] || { echo "::error::/dev/kvm niet beschikbaar"; return 1; }
+  sudo udevadm settle --timeout=30 || true
+  for _ in $(seq 1 15); do [ -w /dev/kvm ] && break; sleep 2; done
+  # udev kan na de trigger achterlopen; de regel hierboven zet dezelfde rechten.
+  if [ ! -w /dev/kvm ] && [ -c /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
+  if [ ! -w /dev/kvm ]; then
+    echo "::error::/dev/kvm niet beschikbaar ($(ls -l /dev/kvm 2>&1); CPU-vlaggen vmx/svm: $(grep -cE 'vmx|svm' /proc/cpuinfo))"
+    return 1
+  fi
   sudo apt-get -qq update
   sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
     qemu-system-x86 qemu-utils cloud-image-utils > /dev/null
@@ -47,8 +54,12 @@ vm_image() {
   [ "$ok" = 1 ] || { echo "::error::$ALMA_IMAGE niet (meer) aangeboden; werk tests/vm/versions.env bij"; return 1; }
   "${VM_CURL[@]}" -o "$d/key.asc" https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
   k="$(mktemp -d)"
-  fpr="$(gpg --homedir "$k" --batch --with-colons --show-keys "$d/key.asc" | awk -F: '/^fpr:/{print $10; exit}')"
-  [ "$fpr" = "$ALMA_KEY_FPR" ] || { echo "::error::onverwachte sleutel $fpr"; return 1; }
+  # Het sleutelbestand kan meer AlmaLinux 8-sleutels bevatten (#1 uit 2021 en
+  # #2 uit 2023). Vertrouwd wordt alleen de vastgezette sleutel: die moet erin
+  # staan en de handtekening onder CHECKSUM moet daarvan zijn.
+  fpr="$(gpg --homedir "$k" --batch --with-colons --show-keys "$d/key.asc" | awk -F: '$1=="fpr"{print $10}')"
+  printf '%s\n' "$fpr" | grep -qx "$ALMA_KEY_FPR" \
+    || { echo "::error::vastgezette sleutel $ALMA_KEY_FPR staat niet in het sleutelbestand (wel: $(echo $fpr))"; return 1; }
   gpg --homedir "$k" --batch --quiet --import "$d/key.asc"
   gpg --homedir "$k" --batch --status-fd 1 --verify "$d/CHECKSUM.asc" "$d/CHECKSUM" 2>/dev/null \
     | grep -q "^\[GNUPG:\] VALIDSIG .*$ALMA_KEY_FPR" || { echo "::error::handtekening van CHECKSUM ongeldig"; return 1; }
