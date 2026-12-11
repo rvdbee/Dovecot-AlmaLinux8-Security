@@ -312,6 +312,37 @@ if [ "$ok" != 1 ]; then
   cat "$O/exim-config-check.txt"; echo "::error::Exim weigert de DirectAdmin-configuratie"; exit 1
 fi
 head -12 "$O/exim-config-check.txt"
+# DNS voor de testdomeinen. Een echte server heeft DNS waarin de MX van zijn
+# domeinen naar hemzelf wijst. Exim met de DirectAdmin-configuratie zoekt bij
+# mail van een ingelogde afzender eerst de MX van het ontvangende domein op
+# (router lookuphost); zonder DNS is elk adres dan onbereikbaar. In de VM:
+# dnsmasq op 127.0.0.1 met per domein uit /etc/virtual/domains een MX naar het
+# eigen adres (niet loopback); andere namen via de oorspronkelijke resolvers.
+dnf_install dnsmasq bind-utils
+ip4="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1)"
+[ -n "$ip4" ] || { echo "::error::geen IPv4-adres buiten loopback voor de test-DNS"; exit 1; }
+[ -f /etc/resolv.conf.da8-upstream ] || cp /etc/resolv.conf /etc/resolv.conf.da8-upstream
+{
+  echo "listen-address=127.0.0.1"
+  echo "bind-interfaces"
+  echo "resolv-file=/etc/resolv.conf.da8-upstream"
+  echo "host-record=mail.example.test,$ip4"
+  while read -r d; do
+    [ -n "$d" ] || continue
+    echo "mx-host=$d,mail.example.test,10"
+    [ "$d" = mail.example.test ] || echo "host-record=$d,$ip4"
+  done < /etc/virtual/domains
+} > /etc/dnsmasq.d/da8-test.conf
+mkdir -p /etc/NetworkManager/conf.d
+printf '[main]\ndns=none\n' > /etc/NetworkManager/conf.d/90-da8-test-dns.conf
+systemctl reload NetworkManager > /dev/null 2>&1 || true
+systemctl enable --now dnsmasq > /dev/null
+printf 'nameserver 127.0.0.1\noptions timeout:2 attempts:2\n' > /etc/resolv.conf
+mx="$(dig +short +time=2 +tries=2 MX example.test 2>/dev/null | tr '\n' ' ')"
+echo "test-DNS: MX example.test -> ${mx:-geen antwoord}; mail.example.test -> $(dig +short A mail.example.test | head -1)"
+[ -n "$mx" ] || { journalctl -u dnsmasq --no-pager | tail -20; echo "::error::test-DNS geeft geen MX voor example.test"; exit 1; }
+getent hosts almalinux.org > /dev/null || echo "::warning::test-DNS: externe namen worden niet opgelost"
+dev "DNS voor de testdomeinen via dnsmasq in de VM: MX van elk domein uit /etc/virtual/domains naar de VM zelf ($ip4); andere namen via de resolvers van de runner"
 install -m 644 "$DA/systemd/exim.service" /etc/systemd/system/exim.service
 systemctl daemon-reload
 systemctl enable --now exim
@@ -362,16 +393,17 @@ cat >> "$C" <<EOF
 \$config['log_driver'] = 'file';
 \$config['log_dir'] = '/var/log/roundcube/';
 \$config['log_logins'] = true;
-\$config['email_dns_check'] = false;
 \$config['temp_dir'] = '/var/www/tmp/roundcube/';
 \$config['enable_installer'] = false;
 EOF
 dev "Roundcube-configuratie: DirectAdmin-config.inc.php plus testwaarden (database, des_key, managesieve, geen certificaatcontrole voor de test-CA, loginlog)"
-# De testdomeinen (example.test) hebben geen DNS; met email_dns_check weigert
-# Roundcube elk adres daarin als ongeldig. Alleen of de instelling aan staat
-# wordt gelogd.
-if grep -Eq "^[[:space:]]*\\\$config\[['\"]email_dns_check['\"]\][[:space:]]*=[[:space:]]*(true|1)" "$DA/roundcube/config.inc.php"; then
-  dev "Roundcube: DNS-controle van e-mailadressen (email_dns_check, aan in de DirectAdmin-configuratie) uit, want de testdomeinen hebben geen DNS"
+# Roundcube controleert met email_dns_check (aan in de DirectAdmin-
+# configuratie) of het domein van een adres in DNS staat. Met de test-DNS
+# hierboven kan dat zoals op een echte server; alleen als PHP de MX niet
+# vindt, gaat de controle uit (en wordt dat gelogd).
+if ! php -r 'exit(checkdnsrr("example.test", "MX") ? 0 : 1);'; then
+  echo "\$config['email_dns_check'] = false;" >> /var/www/html/roundcube/config/config.inc.php
+  dev "Roundcube: DNS-controle van e-mailadressen (email_dns_check) uit, want PHP vindt de MX van de testdomeinen niet"
 fi
 mkdir -p /var/log/roundcube /var/www/tmp/roundcube
 chown -R apache:apache /var/log/roundcube /var/www/tmp/roundcube /var/www/html/roundcube/temp /var/www/html/roundcube/logs

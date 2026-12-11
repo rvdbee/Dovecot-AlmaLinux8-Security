@@ -367,8 +367,11 @@ DBG_ITEM = re.compile(r'(considering|value|result): (.*)$')
 
 
 DECISION = re.compile(r'^([A-Za-z0-9_-]+ router (skipped: [a-z_ ]+$|skipped: verify [0-9 ]+$|declined for |passed for |'
-                      r'forced address failure|called for |: defer for )|routed by [A-Za-z0-9_-]+ router|no more routers|'
-                      r'"more" ?(=|is) ?false|DNS lookup of \S+ \([A-Z]+\) (gave|succeeded|using) [A-Za-z_ ]+$)')
+                      r'forced address failure|called for )|[A-Za-z0-9_-]+ router: defer for |'
+                      r'routed by [A-Za-z0-9_-]+ router|no more routers|"more" ?(=|is) ?false|'
+                      r'DNS lookup of \S+ \([A-Z]+\) (gave [A-Za-z_]+|succeeded)|'
+                      r'(lowest numbered MX record points to local host|remote host address is the local host)'
+                      r'(: \S+: (passed to next router|configured to try delivery anyway|address failed|domain changed))?)')
 
 
 def route_walk(args, max_vars=8):
