@@ -515,6 +515,9 @@ def rollback_core(state, svc, reason, test_account=None, test_password=None, obs
     entries, _ = inv.parse_doveconf(inv.doveconf_n()[1])
     lw = health.LogWatch(health.log_files_from_config(entries))
     lw.mark()
+    hook = test_hook("ROLLBACK_BEFORE_START")
+    if hook:
+        subprocess.call(hook, shell=True)
     started, msg = svc.start()
     if not started:
         rep.add("start", "Dovecot gestart", FAIL, msg)

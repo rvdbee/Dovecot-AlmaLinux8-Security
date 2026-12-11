@@ -13,6 +13,9 @@ import re
 import sys
 
 root, bp, tp, tv, rb, prov, outdir = sys.argv[1:8]
+# Aanvullende testjobs (VM-installatie, integratie, belasting, ABI): mappen
+# met resultaat.json ({"ok": ..}) en resultaat.md.
+extra_dirs = sys.argv[8:]
 os.makedirs(outdir, exist_ok=True)
 
 
@@ -102,6 +105,15 @@ rb_errors = read(os.path.join(rb, "errors.txt")).strip()
 rb_ok = bool(rb_before) and rb_before == rb_after and "da8-security" in rb_patched and not rb_errors
 rb_diff_install = read(os.path.join(rb, "doveconf-diff-install.txt")).strip()
 
+extra = []
+for d in extra_dirs:
+    j = load_json(os.path.join(d, "resultaat.json"), None)
+    md = read(os.path.join(d, "resultaat.md")).strip()
+    m = re.match(r'^# (.*)$', md, re.M)
+    extra.append({"map": os.path.basename(d.rstrip("/")), "ok": bool(j and j.get("ok")),
+                  "titel": m.group(1) if m else os.path.basename(d.rstrip("/")),
+                  "md": re.sub(r'^# .*\n', '', md) if md else "_Geen resultaat (job mislukt of niet uitgevoerd)._"})
+
 run_url = ""
 if os.environ.get("GITHUB_RUN_ID"):
     run_url = "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
@@ -170,6 +182,8 @@ w("| CVE-regressietests gepatcht | %d tests, %s |" % (
 w("| CVE-regressietests referentie | %d van %d aantoonbaar kwetsbaar |" % (
     len([r for r in cve_v if r["resultaat"] == "KWETSBAAR"]), len(cve_v)))
 w("| Installatie- en rollbacktest | %s |" % ("OK" if rb_ok else "MISLUKT of niet uitgevoerd"))
+for e in extra:
+    w("| %s | %s |" % (esc(e["titel"]), "geslaagd" if e["ok"] else "MISLUKT of niet uitgevoerd"))
 w("| CVE's opgelost volgens patchstatus | %d (niet van toepassing: %d) |" % (
     len(cves.get("opgelost", [])), len(cves.get("niet_van_toepassing", []))))
 w("| Aanvullende upstream-fixes zonder CVE | %d |" % len(cves.get("aanvullende_upstream_fixes", [])))
@@ -215,6 +229,11 @@ w("")
 w("Verschil in `doveconf -n` na installatie: %s." % ("geen" if not rb_diff_install else "zie `rollback/doveconf-diff-install.txt`"))
 w("Panic/Fatal in logs: %s." % ("geen" if not rb_errors else "JA, zie `rollback/errors.txt`"))
 w("")
+for e in extra:
+    w("## %s" % e["titel"])
+    w("")
+    w(e["md"])
+    w("")
 w("## Runtime-afhankelijkheden (RPM's uit AlmaLinux 8)")
 w("")
 w("```")
@@ -225,6 +244,7 @@ with open(os.path.join(outdir, "build-en-testrapport.md"), "w", encoding="utf-8"
     f.write("\n".join(L) + "\n")
 
 ok = (core_failed == 0 and core_total > 0 and pig_fail == 0 and plug_fail <= len(flaky) + len(known) and func and not func_fail
-      and cve_p and all(r["resultaat"] == "niet kwetsbaar" for r in cve_p) and rb_ok)
+      and cve_p and all(r["resultaat"] == "niet kwetsbaar" for r in cve_p) and rb_ok
+      and all(e["ok"] for e in extra))
 print("rapport: %s" % ("alle controles geslaagd" if ok else "NIET alle controles geslaagd"))
 sys.exit(0 if ok else 1)

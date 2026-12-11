@@ -152,9 +152,120 @@ jobs:
           path: out/rollback
           retention-days: 30
 
+  unit:
+    name: Eenheidstests deploy-scripts (Python 3.6)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hulpmiddelen (officiële AlmaLinux 8-repo's)
+        timeout-minutes: 15
+        run: |
+          . scripts/lib/annotate.sh; . scripts/lib/dnf.sh
+          dnf_check_gpg && dnf_install acl tar gzip util-linux iproute
+      - name: Kern van preflight, installatie en rollback
+        run: /usr/libexec/platform-python -I -B tests/deploy/test_engine.py deploy
+
+  # Geheimen-scan over de volledige geschiedenis. gitleaks draait in een
+  # container zonder netwerk; de afbeelding is vastgezet op digest (v8.30.1).
+  secrets:
+    name: Geheimen-scan (gitleaks, volledige geschiedenis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --exit-code 1 -v
+
+  # Het installatie-artifact wordt één keer gemaakt, direct na de build; alle
+  # volgende tests en de oplevering gebruiken precies dit bestand.
+  artifact:
+    name: Installatie-artifact samenstellen
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-patched
+          path: in/build-patched
+      - name: Hulpmiddelen (officiële AlmaLinux 8-repo's)
+        timeout-minutes: 15
+        run: |
+          . scripts/lib/annotate.sh; . scripts/lib/dnf.sh
+          dnf_check_gpg && dnf_install python3 binutils tar gzip findutils
+      - name: Samenstellen
+        run: scripts/release/make-artifact.sh "$PWD" in/build-patched install-artifact
+      - name: Zelfcontrole met de installatiescripts (SHA-256, paden, manifest)
+        run: |
+          a="$(ls install-artifact/*.tar.gz)"
+          /usr/libexec/platform-python -I -B - "$PWD/deploy" "$a" <<'PY'
+          import sys
+          sys.path.insert(0, sys.argv[1])
+          from da8.artifact import Artifact
+          a = Artifact(sys.argv[2])
+          a.verify_digest(open(sys.argv[2] + ".sha256").read().split()[0])
+          a.scan()
+          a.inspect()
+          print("%s: %d bestanden, libdir %s, %d modules" % (a.meta["versie"], len(a.files), a.libdir, len(a.modules())))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-artifact
+          path: install-artifact
+          retention-days: 30
+          if-no-files-found: error
+
+  # Installatie, rollback en foutscenario's met de echte scripts in een
+  # tijdelijke AlmaLinux 8-VM (KVM) met systemd en SELinux-labels, ingericht
+  # als DirectAdmin-achtige server met de referentiebuild. Alleen synthetische
+  # accounts; de VM is alleen via 127.0.0.1 bereikbaar.
+  vm-install:
+    name: VM - installatie, rollback en foutscenario's
+    needs: [artifact, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-artifact
+          path: in/install-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-vanilla
+          path: in/build-vanilla
+      - name: Scenario's in de VM
+        timeout-minutes: 65
+        run: tests/vm/run-install-tests.sh "$PWD" in/install-artifact in/build-vanilla out/vm-installatie
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: vm-installatie
+          path: out/vm-installatie
+          retention-days: 30
+
   package:
-    name: Installatie-artifact, SBOM en rapporten
-    needs: [provenance, build, test, rollback]
+    name: Oplevering - artifact, SBOM en rapporten
+    needs: [provenance, build, test, rollback, unit, secrets, artifact, vm-install]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
@@ -179,7 +290,9 @@ jobs:
           . build/build.env; . sources/upstream.env
           echo "artifact=dovecot-${DOVECOT_VERSION}-${BUILD_REVISION}-el8.x86_64" >> "$GITHUB_OUTPUT"
       - name: Samenstellen en controleren
-        run: scripts/release/package.sh "$PWD" in/build-patched in/test-patched in/test-vanilla in/rollback in/provenance dist
+        run: |
+          scripts/release/package.sh "$PWD" in/build-patched in/test-patched in/test-vanilla in/rollback \
+            in/provenance in/install-artifact dist in/vm-installatie
       - name: Rapport in het log en de samenvatting
         run: |
           . scripts/lib/annotate.sh

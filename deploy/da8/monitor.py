@@ -17,6 +17,14 @@ from .common import (EXIT_CRITICAL, EXIT_OK, EXIT_WARN, FAIL, INFO, PASS, STATE_
                      load_state, run, say)
 
 
+CODE_PATHS = ("usr/sbin/", "usr/bin/", "usr/lib64/dovecot/", "usr/lib/dovecot/", "usr/libexec/dovecot/")
+
+
+def _base(v):
+    """'2.4.1-4' en '2.4.1' gelden als dezelfde upstreamversie."""
+    return (v or "").split("-")[0]
+
+
 def monitor(args):
     rep = Report("Bewaking da8-security")
     st = load_state()
@@ -38,7 +46,7 @@ def monitor(args):
         mf = os.path.join(STATE_DIR, "installed-manifest.json")
         if os.path.exists(mf):
             want_m = fl.load_json(mf)
-            bad = []
+            bad, code = [], False
             for rel, w in sorted(want_m.items()):
                 m = fl.meta("/" + rel)
                 if m is None:
@@ -47,7 +55,13 @@ def monitor(args):
                     bad.append("%s gewijzigd" % rel)
                 elif w.get("target") and m.get("target") != w["target"]:
                     bad.append("%s (symlink) gewijzigd" % rel)
-            rep.add("hashes", "Geïnstalleerde bestanden gelijk aan het artifact", WARN if bad else PASS,
+                else:
+                    continue
+                code = code or rel.startswith(CODE_PATHS)
+            # Afwijkende programma's of bibliotheken: niet meer zeker dat de
+            # geattesteerde, gepatchte code draait. Documentatie: waarschuwing.
+            rep.add("hashes", "Geïnstalleerde bestanden gelijk aan het artifact",
+                    (FAIL if code else WARN) if bad else PASS,
                     (["%d afwijkingen:" % len(bad)] + bad[:15]) if bad else "%d bestanden" % len(want_m))
     elif status == "teruggezet":
         rep.add("versie", "Gepatchte versie actief", WARN,
@@ -70,7 +84,7 @@ def monitor(args):
     inst = (v or "").split(" ")[0]
     target = cv.get("dovecot") or vt.get("dovecot")
     opts = inv.da_options()
-    if target and inst and target != inst:
+    if target and inst and _base(target) != _base(inst):
         auto = opts.get("updates") == "yes" and opts.get("cron", "yes") == "yes"
         rep.add("custombuild", "Wat CustomBuild ziet", WARN if auto else INFO,
                 "CustomBuild ziet %s geïnstalleerd en %s als doel%s" % (
