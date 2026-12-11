@@ -366,24 +366,32 @@ PURE_VAR = re.compile(r'^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$')
 DBG_ITEM = re.compile(r'(considering|value|result): (.*)$')
 
 
-def router_vars(args, router="virtual_mailbox"):
-    """Welke Exim-variabelen tijdens één router worden opgevraagd (ook vanuit
-    exim.pl) met hun waarde, korte uitkomsten (yes/no) en de beslissing.
-    Alleen enkelvoudige variabelen: geen expansietekst uit exim.conf of exim.pl."""
+DECISION = re.compile(r'^([A-Za-z0-9_-]+ router (skipped: [a-z_ ]+$|skipped: verify [0-9 ]+$|declined for |passed for |'
+                      r'forced address failure|called for |: defer for )|routed by [A-Za-z0-9_-]+ router|no more routers|'
+                      r'"more" ?(=|is) ?false|DNS lookup of \S+ \([A-Z]+\) (gave|succeeded|using) [A-Za-z_ ]+$)')
+
+
+def route_walk(args, max_vars=8):
+    """De weg langs alle routers voor één adres: per router de enkelvoudige
+    variabelen die de voorwaarden opvragen (naam=waarde, ook vanuit exim.pl),
+    korte uitkomsten (yes/no/true/false) en de vaste beslisregels van Exim.
+    Geen expansietekst, lijsten of meldingen uit exim.conf of exim.pl."""
     rcode, o = sh(["/usr/sbin/exim", "-d+route+expand"] + args)
-    inside, pending, pairs, results, decision = False, None, [], [], []
+    steps, cur, pending = [], None, None
     for raw in o.splitlines():
         line = re.sub(r'^\s*[0-9]+\s', '', raw).strip()
         m = re.search(r'-+> ([A-Za-z0-9_-]+) router <-+', line)
         if m:
-            if inside:
-                break
-            inside = m.group(1) == router
+            cur = {"r": m.group(1), "vars": [], "res": [], "dec": []}
+            steps.append(cur)
+            pending = None
             continue
-        if not inside:
+        if cur is None:
             continue
-        if any(k.search(line) for k in ROUTE_KEEP) and " router " in line:
-            decision.append(line[:100])
+        d = DECISION.search(line.lstrip("\u2500\u2502\u251c\u2570\u256d\u254e|\\/_- "))
+        if d:
+            cur["dec"].append(d.group(0).strip()[:80])
+            continue
         m = DBG_ITEM.search(line)
         if not m:
             continue
@@ -392,14 +400,22 @@ def router_vars(args, router="virtual_mailbox"):
             v = PURE_VAR.match(val)
             pending = v.group(1) if v else None
         elif kind == "value" and pending:
-            pv = "%s=%s" % (pending, val[:60] if not re.search(r'[${}"\'\\]', val) else "(weggelaten)")
-            if pv not in pairs:
-                pairs.append(pv)
+            pv = "%s=%s" % (pending, val[:50] if not re.search(r'[${}"\'\\]', val) else "(weggelaten)")
+            if pv not in cur["vars"]:
+                cur["vars"].append(pv)
             pending = None
-        elif kind == "result" and re.match(r'^(yes|no|true|false|0|1|<empty>|)$', val):
-            results.append(val or "(leeg)")
-    return "variabelen: %s | korte uitkomsten: %s | %s" % (
-        " ".join(pairs[:30]) or "-", " ".join(results[-8:]) or "-", " / ".join(decision) or "(geen beslissing)")
+        elif kind == "result" and re.match(r'^(yes|no|true|false|0|1)$', val):
+            cur["res"].append(val)
+    parts = []
+    for st in steps:
+        info = []
+        if st["vars"]:
+            info.append(" ".join(st["vars"][:max_vars]))
+        if st["res"]:
+            info.append("uitkomsten " + " ".join(st["res"][-6:]))
+        parts.append("%s%s: %s" % (st["r"], " [%s]" % "; ".join(info) if info else "",
+                                   " / ".join(st["dec"]) or "-"))
+    return "rc %d, %s\n      " % (rcode, addr_result(o)) + "\n      ".join(parts)
 
 
 def strace_cmd(cmd):
@@ -450,8 +466,8 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
     for label, args in ctx:
         rcode, o = sh(["/usr/sbin/exim"] + args)
         out.append("exim %s: rc %d, %s" % (label, rcode, addr_result(o)))
-    for label, args in (ctx[1], ctx[3], ctx[0]):
-        out.append("virtual_mailbox bij %s: %s" % (label, router_vars(args)))
+    for label, args in (ctx[3], ctx[1]):
+        out.append("routers bij %s: %s" % (label, route_walk(args)))
     # 2. Bestandstoegang bij -bt zonder en met debug, en bij -bv
     if sh(["sh", "-c", "command -v strace"])[0] != 0:
         sh(["dnf", "-y", "-q", "install", "strace"], timeout=300)
