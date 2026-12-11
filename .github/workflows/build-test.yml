@@ -193,15 +193,17 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-  # Ondertekende build-provenance (Sigstore) via GitHub-attestaties. Staat uit
-  # tenzij de repository-variabele ENABLE_ATTESTATION op 'true' staat: voor
-  # private repositories vereist dit GitHub Enterprise Cloud, en zonder dat
-  # zou de publieke Sigstore-transparantielog de repositorynaam vastleggen.
-  # Zie docs/supply-chain.md. Alleen deze job krijgt extra rechten.
+  # Ondertekende build-provenance (Sigstore) via GitHub-attestaties. Draait
+  # automatisch als de repository openbaar is (besluit eigenaar 11 december
+  # 2026). In een private repository alleen met de repository-variabele
+  # ENABLE_ATTESTATION = 'true', en dat vereist GitHub Enterprise Cloud.
+  # Niet bij pull requests: alleen builds van main en handmatige runs krijgen
+  # een attestatie. Zie docs/supply-chain.md. Alleen deze job krijgt extra
+  # rechten.
   attest:
-    name: Artifact-attestatie (optioneel)
+    name: Artifact-attestatie
     needs: package
-    if: vars.ENABLE_ATTESTATION == 'true' && github.event_name != 'pull_request'
+    if: (github.event.repository.visibility == 'public' || vars.ENABLE_ATTESTATION == 'true') && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

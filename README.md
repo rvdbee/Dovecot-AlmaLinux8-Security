@@ -103,4 +103,6 @@ docs/                documentatie (zie hieronder)
   testcertificaten.
 - Nieuwe patches alleen via een pull request met review en een volledig
   groene *Build en test*.
-- De repository blijft voorlopig privé.
+- De repository is openbaar (besluit van de eigenaar, 11 december 2026). Er
+  staat niets in dat naar DA01 te herleiden is: geen hostnamen, IP-adressen,
+  domeinen, wachtwoorden, sleutels of productieconfiguratie.

@@ -70,18 +70,21 @@ Elke geslaagde run van *Build en test* levert het artifact
 De checksums staan ook in het CI-log en de job-samenvatting, zodat een later
 gedownload artifact daartegen te controleren is.
 
-### Ondertekende attestaties (optioneel, standaard uit)
+### Ondertekende attestaties
 
 De job *Artifact-attestatie* maakt met `actions/attest-build-provenance` een
-door Sigstore ondertekende SLSA-attestatie. Die staat uit, omdat:
+door Sigstore ondertekende SLSA-attestatie van elk bestand in `SHA256SUMS`.
+De eigenaar heeft op 11 december 2026 besloten de repository openbaar te
+maken. Zolang de repository openbaar is, draait deze job automatisch bij
+builds van `main` en bij handmatige runs, niet bij pull requests. De
+attestatie komt met de naam van de repository en de workflow in de openbare
+Sigstore-transparantielog (Rekor).
 
-- GitHub artifact-attestaties voor **private** repositories alleen met GitHub
-  Enterprise Cloud beschikbaar zijn;
-- bij publieke Sigstore-ondertekening de naam van de repository en de workflow
-  in de openbare transparantielog (Rekor) terechtkomen.
-
-Inschakelen: repository-variabele `ENABLE_ATTESTATION` = `true` (Settings →
-Secrets and variables → Actions → Variables). Verifiëren:
+Wordt de repository weer privé, dan slaat de workflow de job vanzelf over:
+artifact-attestaties voor private repositories vereisen GitHub Enterprise
+Cloud. Met de repository-variabele `ENABLE_ATTESTATION` = `true` (Settings →
+Secrets and variables → Actions → Variables) is de job dan toch aan te
+zetten. Verifiëren:
 
 ```sh
 gh attestation verify dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz \
@@ -96,16 +99,28 @@ gh attestation verify dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz \
 - Branch-bescherming of een ruleset op `main`: wijzigingen alleen via pull
   request met review, verplichte status *Build en test*, geen force-push.
 - Tweestapsverificatie op het GitHub-account.
+- Omdat de repository openbaar is: onder Settings → Actions → General bij de
+  goedkeuring van workflows uit forks "Require approval for all external
+  contributors" kiezen, en in de beveiligingsinstellingen van de repository
+  secret scanning en push protection aanzetten (gratis voor openbare
+  repositories). Workflows uit forks krijgen hier hoe dan ook een token
+  met alleen leesrechten en geen secrets: de workflows gebruiken `pull_request`
+  en nooit `pull_request_target`.
 
 ## 6. Licenties
 
 - Dovecot: LGPL-2.1 en MIT (zie `COPYING` in de upstream-tarball);
-  Pigeonhole: LGPL-2.1. De build wordt niet buiten de eigen organisatie
-  verspreid; bij verspreiding gelden de verplichtingen van de LGPL (bron en
-  patches beschikbaar stellen; deze repository bevat ze).
+  Pigeonhole: LGPL-2.1. In een openbare repository zijn de build-artifacts
+  door iedereen met een GitHub-account te downloaden; dat geldt als
+  verspreiding. De LGPL vraagt dan dat bron en wijzigingen beschikbaar zijn:
+  de patches staan in deze repository en de upstream-bron is met commit en
+  hash vastgelegd.
 - Debian-patches vallen onder de licentie van het upstream-bestand dat ze
   wijzigen (zie `debian/copyright` in het Debian-bronpakket).
 - `dovecot-log-pid.patch` komt uit het DirectAdmin-pakket; het is een kleine
-  wijziging aan Dovecot-code en wordt alleen intern gebruikt.
-- De scripts in deze repository hebben (nog) geen licentie; de repository is
-  privé.
+  wijziging aan Dovecot-code.
+- `directadmin/custombuild-1.717/` bevat ongewijzigde bestanden uit het
+  openbaar downloadbare DirectAdmin-pakket, alleen als referentie voor de
+  tests. Het auteursrecht daarop ligt bij DirectAdmin.
+- De scripts in deze repository hebben (nog) geen licentie. Anderen mogen ze
+  daardoor wel bekijken, maar niet hergebruiken.
