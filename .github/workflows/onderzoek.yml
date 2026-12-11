@@ -1,0 +1,38 @@
+# Onderzoek, geen onderdeel van de build of release: haalbaarheid van een
+# geïsoleerde AlmaLinux 8-VM in CI en de DirectAdmin-gegevens die nodig zijn
+# voor de integratietests en het plugin-onderzoek. Draait alleen handmatig of
+# bij wijzigingen aan dit onderzoek op een claude/-branch. Geen verbinding met
+# DA01; alleen tijdelijke GitHub-hosted runners.
+name: Onderzoek
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.github/workflows/onderzoek.yml'
+      - 'scripts/research/**'
+
+permissions:
+  contents: read
+
+jobs:
+  directadmin:
+    name: DirectAdmin-pakket (versies, Exim, Roundcube, FTS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/research/directadmin.sh "$RUNNER_TEMP/da"
+
+  vm-probe:
+    name: AlmaLinux 8-VM met KVM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/research/vm-probe.sh "$RUNNER_TEMP/vm"
