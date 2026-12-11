@@ -77,8 +77,11 @@ met het auth-proces, zodat een daarna verstuurde aanmelding gewoon slaagt.
 Sinds fase 2 stuurt de test die aanmelding mee in dezelfde schrijfactie als de
 ongeldige invoer. Het login-proces verwerkt haar dan nog vóórdat het de
 verbroken verbinding opmerkt, zodat ze in de kwetsbare build volgens de
-Dovecot-broncode altijd verloren gaat. De gepatchte build was in alle runs
-veilig.
+Dovecot-broncode altijd verloren gaat. De ongeldige invoer bestaat nu ook
+alleen uit tekens van het base64-alfabet: tekens daarbuiten hield de patch
+voor CVE-2026-33603 in de gepatchte build al in het login-proces tegen,
+waardoor de reparatie in het auth-proces zelf niet werd getest. De gepatchte
+build was in alle runs veilig.
 
 ### Fase 2: productiegereedheid zonder testserver
 

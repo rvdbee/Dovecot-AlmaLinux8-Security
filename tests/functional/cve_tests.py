@@ -279,6 +279,11 @@ def c_thread_refs():
         dur, (" (%s: %s)" % (type(err).__name__, err)) if err else "")
 
 
+# Alleen tekens uit het base64-alfabet, maar vijf tekens: het laatste blok is
+# onvolledig, dus base64_decode() in de auth-server weigert de invoer.
+BAD_B64 = b"QUJDR"
+
+
 @cve(["CVE-2025-59028"], "SASL: ongeldige base64 mag de auth-verbinding van het login-proces niet verbreken")
 def c_sasl_base64():
     """Kwetsbaar gedrag: de auth-server verbreekt bij ongeldige base64 in een
@@ -295,7 +300,14 @@ def c_sasl_base64():
     log 'Auth connection closed with 1 pending requests'); in de gepatchte
     build slaagt a2. Wie a2 pas na het antwoord op a1 stuurt, ziet het lek
     maar soms: een login-proces dat al langer dan 5 s bestaat, maakt meteen
-    opnieuw verbinding. Drie pogingen, elk op een nieuwe verbinding."""
+    opnieuw verbinding. Drie pogingen, elk op een nieuwe verbinding.
+
+    De ongeldige invoer bestaat alleen uit tekens van het base64-alfabet, met
+    een onvolledig blok van vier tekens. Tekens buiten het alfabet houdt de
+    patch voor CVE-2026-33603 al in het login-proces tegen ('Invalid base64 in
+    response'); dan zou de reparatie in de auth-server zelf niet getest
+    worden. De test controleert daarom dat het antwoord op a1 van de
+    auth-server komt ('Invalid base64 data in continued response')."""
     before = log_size()
     tries = []
     for _ in range(3):
@@ -306,7 +318,7 @@ def c_sasl_base64():
         s.sendall(b"a1 AUTHENTICATE PLAIN\r\n")
         f.readline()
         t0 = time.time()
-        s.sendall(b"!!!geen-base64!!!\r\n" + ('a2 LOGIN "%s" "%s"\r\n' % USER).encode())
+        s.sendall(BAD_B64 + b"\r\n" + ('a2 LOGIN "%s" "%s"\r\n' % USER).encode())
         first, second, waiting = b"", b"", False
         try:
             while True:
@@ -326,6 +338,10 @@ def c_sasl_base64():
         s.close()
         time.sleep(0.3)
     time.sleep(1)
+    for first, _, _, _ in tries:
+        if b"Invalid base64 data in continued response" not in first:
+            raise RuntimeError("de ongeldige invoer bereikte de auth-server niet; antwoord op a1: %r"
+                               % first.strip()[:80])
     lines = new_log_lines(before)
     disc = [l for l in lines if re.search(r"Auth connection closed with|Error sending request to auth server|"
                                          r"Disconnected from auth server|auth client \d+ disconnected with", l)]

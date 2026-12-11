@@ -55,7 +55,10 @@ details in de rapporten van het artifact (`reports/`).
   in de referentiebuild maar in 3 van 7 runs aan; de gepatchte build was
   steeds veilig. De test stuurt de tweede aanmelding nu mee in dezelfde
   schrijfactie als de ongeldige invoer, waardoor de uitkomst volgens de
-  broncode vastligt (uitleg in `tests/functional/cve_tests.py`).
+  broncode vastligt. Die invoer bestaat nu alleen uit base64-tekens, zodat
+  ze voorbij de controle uit de patch voor CVE-2026-33603 in het
+  login-proces komt en de reparatie in het auth-proces echt wordt getest
+  (uitleg in `tests/functional/cve_tests.py`).
 - Na een rollback zijn alle kwetsbaarheden terug. Laat de bestaande
   maatregelen op DA01 daarom staan (`restart_request_count = 1`,
   `client_limit = 1`, ManageSieve afgeschermd door CSF).
