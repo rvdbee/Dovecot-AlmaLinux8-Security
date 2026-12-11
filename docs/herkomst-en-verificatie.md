@@ -87,9 +87,12 @@ de diff, inclusief de volledige blob-id's, identiek is. De blob-id's vóór de
 wijziging zijn gelijk aan die van de bestanden in 2.4.1
 (`git hash-object`), dus de fix is geschreven voor exact dezelfde code.
 
-| Patch | Upstream-commit |
-|---|---|
-| `core-58b051c84-istream-binary-converter-heap-use-after-free.patch` | [`58b051c840a2863a729b96ea772f29ac1198eedf`](https://github.com/dovecot/core/commit/58b051c840a2863a729b96ea772f29ac1198eedf) |
+| Patch | Upstream-commit | Goedkeuring voor opname |
+|---|---|---|
+| `core-58b051c84-istream-binary-converter-heap-use-after-free.patch` | [`58b051c840a2863a729b96ea772f29ac1198eedf`](https://github.com/dovecot/core/commit/58b051c840a2863a729b96ea772f29ac1198eedf) | Eigenaar, 11 december 2026 |
+
+Een nieuwe patch in deze map komt pas in een productierelease nadat de
+eigenaar de opname heeft goedgekeurd; die goedkeuring staat in de laatste kolom.
 
 `patches/tests/` bevat upstream-fixes die alleen de testsuite raken (geen
 productcode, niet geïnstalleerd), zoals Pigeonhole-commit
