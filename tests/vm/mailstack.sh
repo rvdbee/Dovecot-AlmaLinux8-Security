@@ -136,6 +136,21 @@ if ! make -j"$(nproc)" > "$O/exim-build.log" 2>&1; then
   tail -60 "$O/exim-build.log"; echo "::error::Exim-build mislukt"; exit 1
 fi
 make install > "$O/exim-install.log" 2>&1 || { tail -40 "$O/exim-install.log"; exit 1; }
+# exim_install zet de binary als exim-<versie>-<n> neer en maakt alleen een
+# koppeling 'exim' als EXIM_INSTALL_ARG geen -no_symlink bevat. De
+# DirectAdmin-unit start /usr/sbin/exim; CustomBuild legt die koppeling zelf.
+BIN="$(sed -nE 's/^BIN_DIRECTORY[[:space:]]*=[[:space:]]*//p' Local/Makefile | tail -1)"; BIN="${BIN:-/usr/exim/bin}"
+if [ ! -x /usr/sbin/exim ]; then
+  if [ ! -x "$BIN/exim" ]; then
+    vbin="$(ls -1t "$BIN"/exim-4* 2>/dev/null | head -1 || true)"
+    if [ -z "$vbin" ]; then
+      tail -40 "$O/exim-install.log"; echo "::error::geen Exim-binary gevonden na make install"; exit 1
+    fi
+    ln -sf "$(basename "$vbin")" "$BIN/exim"
+    dev "Exim-binary geïnstalleerd als $(basename "$vbin") zonder koppeling 'exim'; de test legt die koppeling (zoals CustomBuild)"
+  fi
+  [ "$BIN/exim" -ef /usr/sbin/exim ] || ln -sf "$BIN/exim" /usr/sbin/exim
+fi
 cd /
 ln -sf /usr/sbin/exim /usr/sbin/sendmail
 /usr/sbin/exim -bV -C /dev/null 2>&1 | head -20 | tee "$O/exim-bV.txt" || true
