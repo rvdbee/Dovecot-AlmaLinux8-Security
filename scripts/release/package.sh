@@ -82,7 +82,8 @@ cp "$OUT/sbom.cdx.json" "$R/"
 [ -f "$IA/$ART.tar.gz" ] && ( cd "$IA" && sha256sum -c --quiet "$ART.tar.gz.sha256" ) \
   || { annotate error "Artifact" "installatie-artifact ontbreekt of SHA-256 klopt niet"; exit 1; }
 tar -xzf "$IA/$ART.tar.gz" -C "$W" "$ART/file-sha256sums.txt" "$ART/artifact.json"
-cmp -s "$W/$ART/file-sha256sums.txt" "$BP/file-sha256sums.txt" \
+# Vergelijking via SHA-256: de container van deze job heeft geen cmp (diffutils).
+[ "$(sha256sum < "$W/$ART/file-sha256sums.txt")" = "$(sha256sum < "$BP/file-sha256sums.txt")" ] \
   || { annotate error "Artifact" "installatie-artifact hoort niet bij deze build (manifest wijkt af)"; exit 1; }
 python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], encoding="utf-8"))
 sys.exit(0 if m["versie"] == open(sys.argv[2], encoding="utf-8").read().strip() else 1)' \
