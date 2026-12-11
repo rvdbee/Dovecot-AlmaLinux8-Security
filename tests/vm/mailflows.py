@@ -219,7 +219,7 @@ class Roundcube(object):
             "_subject": subject, "editorSelector": "plain", "_priority": "0", "_store_target": "Sent",
             "_draft_saveid": "", "_draft": "", "_is_html": "0", "_framed": "1", "_message": body})
         if "sent_successfully" not in text:
-            err = re.findall(r'display_message\(([^)]{0,300})', text)
+            err = re.findall(r'display_message\((.{0,300}?)\);', text)
             raise AssertionError("Roundcube meldt geen verzending: %s" % err[:3])
 
     def sieve_raw(self, script):
@@ -295,11 +295,45 @@ def f_rc_login():
 
 
 @flow("roundcube-verzenden", "Roundcube: versturen via Exim (SMTP-authenticatie) naar een andere mailbox")
+def submission_diag(rcpt="bob@example.test", user="alice"):
+    """Na een geweigerde ontvanger bij het verzenden: routering per context
+    (alleen router- en transportnamen) en een directe inzending op poort 587."""
+    out = []
+    me = "%s@example.test" % user
+    for label, extra in (("zonder context", []),
+                         ("afzender alice, ::1, geauthenticeerd", ["-f", me, "-oMa", "::1", "-oMai", me]),
+                         ("afzender alice, 127.0.0.1, geauthenticeerd", ["-f", me, "-oMa", "127.0.0.1", "-oMai", me])):
+        rcode, o = sh(["/usr/sbin/exim", "-bt"] + extra + [rcpt])
+        out.append("exim -bt (%s): %s" % (label, " | ".join(l.strip() for l in redact(o).splitlines()
+                                                             if l.strip())[:300]))
+    for host in ("127.0.0.1", "::1"):
+        try:
+            sm = smtplib.SMTP(host, 587, timeout=30)
+            sm.ehlo("client.example.test")
+            tls = sm.has_extn("starttls")
+            if tls:
+                sm.starttls(context=CTX)
+                sm.ehlo("client.example.test")
+            sm.login(me, PW[user])
+            sm.mail(me)
+            code, msg = sm.rcpt(rcpt)
+            sm.rset()
+            sm.quit()
+            out.append("poort 587 via %s (%s), AUTH als %s: RCPT %d %s" % (
+                host, "STARTTLS" if tls else "zonder TLS", user, code, msg.decode("utf-8", "replace")[:120]))
+        except Exception as e:  # noqa
+            out.append("poort 587 via %s: %s: %s" % (host, type(e).__name__, str(e)[:160]))
+    return "\n".join(out)
+
+
 def f_rc_send():
     rc = Roundcube()
     rc.login("alice")
     subj = "ROUNDCUBE %s" % TAG
-    rc.send("bob@example.test", subj, "Verzonden via Roundcube in de test-VM.")
+    try:
+        rc.send("bob@example.test", subj, "Verzonden via Roundcube in de test-VM.")
+    except AssertionError as e:
+        raise AssertionError("%s\n%s" % (e, submission_diag()))
     hdr = find("bob", subj)
     assert hdr, "niet aangekomen bij bob"
     sent = find("alice", subj, mailbox="Sent", timeout=10)

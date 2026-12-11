@@ -194,6 +194,11 @@ made = []
 DOMVAR = re.compile(r'\$\{lc:\$\{?domain(?:_data)?\}?\}|\$\{domain(?:_data)?\}|\$domain(?:_data)?(?![A-Za-z0-9_])')
 # Wat DirectAdmin bij een nieuw domein aanmaakt (leeg als er niets in staat).
 paths = set(re.findall(r'/etc/virtual/[A-Za-z0-9_.${}:/-]+', conf))
+# exim.pl (SMTP-authenticatie, verzendlimieten) verwijst ook naar paden onder
+# /etc/virtual, bijvoorbeeld mappen per gebruiker.
+if os.path.exists("/etc/exim.pl"):
+    paths |= set(re.findall(r'/etc/virtual/[A-Za-z0-9_.${}:/-]+',
+                            open("/etc/exim.pl", encoding="utf-8", errors="replace").read()))
 paths |= set("/etc/virtual/${domain}/" + n for n in ("aliases", "autoresponder.conf", "vacation.conf", "filter",
                                                     "filter.conf", "passwd", "quota"))
 for raw in sorted(paths):
@@ -204,9 +209,11 @@ for raw in sorted(paths):
     cands = [p.replace("${domain}", d) for d in domains] if "${domain}" in p else [p]
     for c in cands:
         if c.endswith("/"):
-            if c.count("/") == 5 and not os.path.exists(c):  # /etc/virtual/<domein>/<map>/
+            # /etc/virtual/<map>/ of /etc/virtual/<domein>/<map>/
+            if c.count("/") in (4, 5) and not os.path.exists(c):
                 os.makedirs(c)
                 os.chown(c, mail.pw_uid, mail.pw_gid)
+                os.chmod(c, 0o750)
                 made.append(c)
             continue
         if os.path.exists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):

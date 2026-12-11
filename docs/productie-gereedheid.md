@@ -96,8 +96,12 @@ Afwijkingen van een echte DirectAdmin-server worden per run vastgelegd in
   maar CustomBuild aanmaakt, zoals `relay_hosts`: in de test alleen
   localhost);
 - wat DirectAdmin zelf aanlegt: systeemaccounts waar `exim.conf` naar
-  verwijst (zoals `majordomo`), lege bestanden per domein onder
-  `/etc/virtual/<domein>/` en de koppeling `/usr/sbin/exim`.
+  verwijst (zoals `majordomo`), lege bestanden en mappen onder
+  `/etc/virtual/` waar `exim.conf` en `exim.pl` naar verwijzen (ook per
+  domein) en de koppeling `/usr/sbin/exim`;
+- Roundcube via `public_html/` als webroot (Apache-alias `/roundcube`) en
+  zonder DNS-controle van e-mailadressen (`email_dns_check`), want de
+  testdomeinen hebben geen DNS.
 
 ## 5. Installatie en rollback: wat in de VM is aangetoond
 
