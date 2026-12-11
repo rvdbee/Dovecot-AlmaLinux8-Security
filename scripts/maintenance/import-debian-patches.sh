@@ -37,8 +37,11 @@ while read -r p; do
   if ! active "$SRC/series" | grep -qx "${p#debian/}"; then echo "  $p"; gone=$((gone+1)); fi
 done < <(active "$P/series")
 
-( cd "$P" && find debian directadmin tests upstream -type f -name '*.patch' | LC_ALL=C sort | xargs sha256sum \
-  && sha256sum debian/series.debian ) > "$P/SHA256SUMS.new"
+# DirectAdmin-patches staan niet in de repository; hun vastgelegde checksums
+# blijven ongewijzigd staan (zie scripts/directadmin/fetch.sh).
+( cd "$P" && { { grep '  directadmin/' SHA256SUMS
+                 find debian tests upstream -type f -name '*.patch' -print0 | xargs -0 sha256sum; } | LC_ALL=C sort -k2
+               sha256sum debian/series.debian; } ) > "$P/SHA256SUMS.new"
 mv "$P/SHA256SUMS.new" "$P/SHA256SUMS"
 
 cat <<TXT

@@ -546,7 +546,7 @@ def t_reload_restart():
     if not wait_for(_try_login, 30):
         raise AssertionError("na reload geen login mogelijk binnen 30 s\n" + service_diag())
     t_reload = time.time() - t0
-    run(["doveadm", "stop"])
+    stop_dovecot()
 
     assert wait_for(lambda: not dovecot_running(), 15), "dovecot stopt niet"
     start_dovecot()
@@ -565,11 +565,28 @@ def dovecot_running():
     return any(st and not st.startswith("Z") for st in out.split())
 
 
+def _systemd():
+    """In de test-VM draait Dovecot onder systemd (DirectAdmin-unit); in de
+    testcontainer rechtstreeks."""
+    return os.path.isdir("/run/systemd/system") and subprocess.call(
+        ["systemctl", "-q", "is-enabled", "dovecot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
+def stop_dovecot():
+    if _systemd():
+        run(["systemctl", "stop", "dovecot"])
+    else:
+        run(["doveadm", "stop"])
+
+
 def start_dovecot():
-    """Start dovecot als daemon. Niet via een pipe: het gedaemoniseerde
+    """Start dovecot als daemon (of via systemd in de test-VM). Niet via een pipe: het gedaemoniseerde
     masterproces houdt stderr open (alleen stdin/stdout gaan naar
     /dev/null), waardoor het wachten op het einde van de uitvoer nooit
     stopt. Uitvoer gaat daarom naar een bestand."""
+    if _systemd():
+        run(["systemctl", "start", "dovecot"])
+        return
     path = "/var/log/dovecot-start.log"
     with open(path, "a", encoding="utf-8") as f:
         rc = subprocess.call(["dovecot"], stdout=f, stderr=f, timeout=60)
@@ -604,14 +621,25 @@ def _try_login():
 
 @test("Geen panics/fatale fouten in logs", "stabiliteit")
 def t_logs_clean():
+    # DA8_LOG_OFFSETS (JSON {bestand: byte}): alleen wat daarna is gelogd
+    # (VM-scenario's waarin eerder bewust fouten zijn opgewekt).
+    try:
+        offsets = json.loads(os.environ.get("DA8_LOG_OFFSETS") or "{}")
+    except ValueError:
+        offsets = {}
     bad = []
     for lf in ("/var/log/dovecot.log", "/var/log/dovecot-lmtp-errors.log", "/var/log/dovecot-sieve-errors.log"):
         if os.path.exists(lf):
-            for line in open(lf, encoding="utf-8", errors="replace"):
-                if re.search(r"Panic|Fatal|segfault|killed with signal", line):
-                    bad.append(line.strip())
+            with open(lf, "rb") as f:
+                off = int(offsets.get(lf, 0))
+                if 0 < off <= os.path.getsize(lf):
+                    f.seek(off)
+                for raw in f:
+                    line = raw.decode("utf-8", "replace")
+                    if re.search(r"Panic|Fatal|segfault|killed with signal", line):
+                        bad.append(line.strip())
     assert not bad, "\n".join(bad[:20])
-    return "geen Panic/Fatal"
+    return "geen Panic/Fatal" + (" (sinds het begin van het scenario)" if offsets else "")
 
 
 def main():

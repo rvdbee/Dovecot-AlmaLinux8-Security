@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Stelt het gecontroleerde installatie-artifact samen uit de uitvoer van de
-# CI-jobs. Bouwt niets opnieuw: de binaries komen ongewijzigd uit de build-job
-# (stage.tar.gz) en worden alleen herverpakt met rapporten en checksums.
+# Stelt de op te leveren bestanden samen uit de uitvoer van de CI-jobs.
+# Bouwt niets opnieuw: het installatie-artifact is door de artifact-job
+# gemaakt (scripts/release/make-artifact.sh) en is byte voor byte hetzelfde
+# bestand dat de VM-tests hebben geïnstalleerd en teruggezet.
 #
 # Gebruik: package.sh <repo-root> <build-patched> <test-patched> <test-vanilla>
-#                     <rollback> <provenance> <uitvoermap>
+#                     <rollback> <provenance> <install-artifact> <uitvoermap>
+#                     [aanvullende testresultaten ...]
 #
 # Uitvoer (<uitvoermap>):
-#   <ART>.tar.gz                                    installatie-artifact
-#       <ART>/stage/...                             bestanden zoals ze onder / komen
-#       <ART>/file-list.txt, file-sha256sums.txt    manifest
-#       <ART>/LEESMIJ.md, <ART>/reports/...         rapporten
+#   <ART>.tar.gz                                    installatie-artifact (met deploy/)
+#   rapporten-<ART>.tar.gz                          alle rapporten in één archief
 #   custombuild-dovecot-<v>.tar.gz                  gepatchte bron (integratievariant B)
 #   custombuild-dovecot-pigeonhole-<v>.tar.gz
 #   sbom.cdx.json                                   CycloneDX 1.5
@@ -19,7 +19,10 @@
 #   SHA256SUMS                                      over alle bovenstaande bestanden
 set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; BP="$(cd "$2" && pwd)"; TP="$(cd "$3" && pwd)"; TV="$(cd "$4" && pwd)"
-RB="$(cd "$5" && pwd)"; PROV="$(cd "$6" && pwd)"; OUT="$7"
+RB="$(cd "$5" && pwd)"; PROV="$(cd "$6" && pwd)"; IA="$(cd "$7" && pwd)"; OUT="$8"
+shift 8
+EXTRA=()
+for d in "$@"; do EXTRA+=("$(cd "$d" && pwd)"); done
 . "$ROOT/build/build.env"
 . "$ROOT/sources/upstream.env"
 . "$ROOT/scripts/lib/annotate.sh"
@@ -38,10 +41,11 @@ done
 
 # 2. Rapporten verzamelen.
 R="$OUT/reports"; mkdir -p "$R/build" "$R/tests" "$R/rollback" "$R/herkomst"
-python3 -I "$ROOT/scripts/release/report.py" "$ROOT" "$BP" "$TP" "$TV" "$RB" "$PROV" "$R" \
+python3 -I "$ROOT/scripts/release/report.py" "$ROOT" "$BP" "$TP" "$TV" "$RB" "$PROV" "$R" "${EXTRA[@]}" \
   || { annotate error "Artifact" "niet alle controles zijn geslaagd; geen artifact"; exit 1; }
 cp "$ROOT/docs/cve-matrix.md" "$ROOT/docs/patches.md" "$ROOT/security/cves.json" "$R/"
 cp "$ROOT/patches/series" "$R/patches-series.txt"
+mkdir -p "$R/tools" && cp "$ROOT/scripts/lib/conf_digest.py" "$R/tools/"
 cp "$ROOT/patches/excluded.txt" "$R/patches-uitgesloten.txt"
 for f in toolchain.txt build-packages.tsv configure-summary-core.txt revision.diff dovecot-version.txt test-patches.txt \
          flaky-tests.txt known-upstream-failures.txt \
@@ -53,15 +57,19 @@ for f in check-core.log check-pigeonhole.log test-pigeonhole-plugins.log; do
   [ -f "$BP/logs/$f" ] && xz -9e -T1 -c "$BP/logs/$f" > "$R/build/$f.xz"
 done
 for f in functional-results.md functional-results.json cve-results-patched.json runtime-ldd.txt \
-         runtime-libs.txt runtime-packages.txt doveconf-n.txt build-options.txt listening.txt; do
+         runtime-libs.txt runtime-packages.txt doveconf-n.vingerafdruk.txt build-options.txt listening.txt; do
   [ -f "$TP/$f" ] && cp "$TP/$f" "$R/tests/"
 done
 [ -f "$TV/cve-results-vanilla.json" ] && cp "$TV/cve-results-vanilla.json" "$R/tests/"
-for f in version-before.txt version-patched.txt version-after.txt doveconf-diff-install.txt errors.txt index-warnings.txt; do
+for f in version-before.txt version-patched.txt version-after.txt doveconf-vergelijking.txt errors.txt index-warnings.txt; do
   [ -f "$RB/$f" ] && cp "$RB/$f" "$R/rollback/"
 done
 for f in verification.md patches.md patch-provenance.txt; do
   [ -f "$PROV/$f" ] && cp "$PROV/$f" "$R/herkomst/debian-$f"
+done
+for d in "${EXTRA[@]}"; do
+  mkdir -p "$R/$(basename "$d")"
+  find "$d" -maxdepth 1 -type f \( -name '*.md' -o -name '*.json' -o -name '*.txt' \) -exec cp {} "$R/$(basename "$d")/" \;
 done
 
 # 3. SBOM (CycloneDX 1.5) met pedigree: upstream-bron + elke patch + CVE's.
@@ -69,37 +77,21 @@ python3 -I "$ROOT/scripts/release/sbom.py" "$ROOT" "$BP" "$TP" "$OUT/sbom.cdx.js
   "urn:dovecot-da8:${DOVECOT_VERSION}+${BUILD_REVISION}:${GITHUB_SHA:-lokaal}"
 cp "$OUT/sbom.cdx.json" "$R/"
 
-# 4. Installatie-artifact.
-A="$W/$ART"; mkdir -p "$A"
-tar -xzf "$BP/stage.tar.gz" -C "$A"
-[ -x "$A/stage/usr/sbin/dovecot" ] || { annotate error "Artifact" "stage bevat geen usr/sbin/dovecot"; exit 1; }
-( cd "$A/stage" && sha256sum -c --quiet "$BP/file-sha256sums.txt" ) \
-  || { annotate error "Artifact" "stage komt niet overeen met het manifest van de build"; exit 1; }
-cp "$BP/file-list.txt" "$BP/file-sha256sums.txt" "$A/"
-cp -a "$R" "$A/reports"
-cat > "$A/LEESMIJ.md" <<EOF
-# ${ART}
-
-**Niet-officiële beveiligingsbuild.** Dit is geen release van DirectAdmin of
-van Dovecot/Open-Xchange. Het is Dovecot ${DOVECOT_VERSION} en Pigeonhole
-${PIGEONHOLE_VERSION}, ongewijzigd gecompileerd met de DirectAdmin-opties, plus
-de officiële Debian-beveiligingsbackports uit $(sed -n 's/^DEBIAN_VERSION=//p' "$ROOT/sources/debian.env")
-($(sed -n 's/^DEBIAN_ADVISORY=//p' "$ROOT/sources/debian.env")).
-
-Versie-uitvoer: \`$(cat "$BP/dovecot-version.txt")\`
-
-- \`stage/\`: de bestanden zoals ze onder \`/\` komen (geen /etc; de
-  DirectAdmin-configuratie blijft ongemoeid).
-- \`file-list.txt\`, \`file-sha256sums.txt\`: manifest.
-- \`reports/\`: build- en testrapport, CVE-matrix, patchoverzicht, SBOM,
-  toolchain, runtime-afhankelijkheden, rollbacktest.
-
-Installeer dit **niet** zonder expliciete toestemming en niet zonder eerdere
-validatie op een testserver. Volg \`docs/installatie-concept.md\` en houd
-\`docs/rollback.md\` bij de hand.
-EOF
-tar -C "$W" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" -cf - "$ART" \
-  | gzip -n -9 > "$OUT/$ART.tar.gz"
+# 4. Installatie-artifact: het geteste bestand uit de artifact-job, met de
+#    stage van deze build.
+[ -f "$IA/$ART.tar.gz" ] && ( cd "$IA" && sha256sum -c --quiet "$ART.tar.gz.sha256" ) \
+  || { annotate error "Artifact" "installatie-artifact ontbreekt of SHA-256 klopt niet"; exit 1; }
+tar -xzf "$IA/$ART.tar.gz" -C "$W" "$ART/file-sha256sums.txt" "$ART/artifact.json"
+# Vergelijking via SHA-256: de container van deze job heeft geen cmp (diffutils).
+[ "$(sha256sum < "$W/$ART/file-sha256sums.txt")" = "$(sha256sum < "$BP/file-sha256sums.txt")" ] \
+  || { annotate error "Artifact" "installatie-artifact hoort niet bij deze build (manifest wijkt af)"; exit 1; }
+python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(0 if m["versie"] == open(sys.argv[2], encoding="utf-8").read().strip() else 1)' \
+  "$W/$ART/artifact.json" "$BP/dovecot-version.txt" \
+  || { annotate error "Artifact" "versie in artifact.json wijkt af van de build"; exit 1; }
+cp "$IA/$ART.tar.gz" "$OUT/"
+tar -C "$OUT" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" -cf - reports \
+  | gzip -n -9 > "$OUT/rapporten-$ART.tar.gz"
 
 # 5. CustomBuild-bronpakketten (gepatchte bron) ongewijzigd doorgeven.
 for t in "dovecot-${DOVECOT_VERSION}" "dovecot-pigeonhole-${PIGEONHOLE_VERSION}"; do

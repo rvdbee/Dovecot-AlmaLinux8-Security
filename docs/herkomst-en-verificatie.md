@@ -74,8 +74,11 @@ Opvallend en gedocumenteerd: de reparatie voor CVE-2026-33607
 Opgehaald zoals het officiële `setup.sh` dat doet: commit uit het DNS-TXT-
 record `current-version.directadmin.com`, pakket van
 `https://download.directadmin.com/`. DirectAdmin publiceert **geen
-handtekeningen**; integriteit berust op TLS. De gebruikte bestanden en hun
-checksums staan in `directadmin/custombuild-1.717/` (zie `HERKOMST.md`).
+handtekeningen**; integriteit berust op TLS. De gebruikte bestanden staan niet
+in de repository (licentie DirectAdmin); de vastgezette versie en de
+checksums staan in `directadmin/pin.env` en `directadmin/SHA256SUMS`, en
+`scripts/directadmin/fetch.sh` controleert ze bij elke build en test (zie
+`directadmin/HERKOMST.md`).
 
 ## 4. Upstream-commits buiten Debian
 
@@ -114,4 +117,5 @@ sha256sum /usr/local/directadmin/custombuild/cache/dovecot-2.4.1-4.tar.gz \
 ```
 
 Verwachte SHA-256 van de DirectAdmin-bestanden (DirectAdmin 1.717):
-zie `directadmin/custombuild-1.717/SHA256SUMS` en `patches/SHA256SUMS`.
+zie `directadmin/SHA256SUMS` (paden relatief aan `custombuild/`) en
+`patches/SHA256SUMS`.

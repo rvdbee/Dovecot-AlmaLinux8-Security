@@ -1,5 +1,15 @@
 # Rollbackprocedure (concept)
 
+> Na een installatie met `deploy/install-da8-security.sh`:
+> `/var/lib/da8-security/deploy/rollback-da8-security.sh --apply` (zie
+> `deploy/LEESMIJ.md`). Dat script controleert de back-up, zet alle bestanden
+> terug, verwijdert toegevoegde bestanden en controleert daarna de dienst. Het
+> is in een AlmaLinux 8-VM getest, ook een rollback die zelf mislukt. Deze
+> handmatige procedure hoort bij de handmatige installatie uit
+> `docs/installatie-concept.md`, en is het vangnet als het script niet
+> bruikbaar is. Het script geeft bij een mislukte rollback zelf de
+> handmatige `tar`-opdracht voor zijn eigen back-up.
+
 Herstelt de oorspronkelijke DirectAdmin-installatie van Dovecot/Pigeonhole
 2.4.1-4 (`7d8c0e5759`) uit de back-up van `docs/installatie-concept.md` stap 2.
 Maildata wordt niet aangeraakt.

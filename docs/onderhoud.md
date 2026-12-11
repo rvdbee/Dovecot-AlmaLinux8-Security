@@ -26,7 +26,8 @@ uitbrengen: de rapportjob heeft alleen `issues: write`.
    met de CVE-regels uit `NEWS`.
 5. **NVD**: CVE's van de laatste 120 dagen die Dovecot noemen.
 6. **DirectAdmin CustomBuild**: aangeboden Dovecot-versie (`versions.txt`),
-   configuratie en patches, vergeleken met `directadmin/custombuild-1.717/`.
+   configuratie en patches, vergeleken met de checksums in
+   `directadmin/SHA256SUMS` (de bestanden zelf staan niet in de repository).
    Een andere versie kan betekenen dat DirectAdmin het AlmaLinux 8-probleem
    heeft opgelost.
 7. **Einde Debian-ondersteuning** voor trixie (vanaf 180 dagen vooraf).

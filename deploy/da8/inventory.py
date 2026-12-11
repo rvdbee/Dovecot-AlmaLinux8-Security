@@ -1,0 +1,449 @@
+# -*- coding: utf-8 -*-
+"""Inventarisatie van de server. Uitsluitend lezen: deze module schrijft
+niets, installeert niets en herstart niets. Commando's die hier worden
+uitgevoerd zijn alleen-lezen (versie-opvragingen, rpm -q, doveconf -n,
+systemctl show, ss, getenforce, ldconfig -p)."""
+import os
+import re
+
+from .common import DOVECOT, DOVECONF, read_text, run, which
+
+# Dovecot-bibliotheken en -modules: /usr/lib64/dovecot op AlmaLinux 8 (de
+# config.site van het systeem zet libdir op lib64), /usr/lib/dovecot elders.
+LIB_DIRS = ("/usr/lib64/dovecot", "/usr/lib/dovecot")
+DA_DIR = "/usr/local/directadmin"
+CB_DIR = DA_DIR + "/custombuild"
+
+
+# ---------------------------------------------------------------------------
+# Besturingssysteem en pakketten
+
+def os_info():
+    rel = {}
+    for line in read_text("/etc/os-release").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            rel[k] = v.strip().strip('"')
+    u = os.uname()
+    return {"id": rel.get("ID", ""), "id_like": rel.get("ID_LIKE", ""),
+            "version_id": rel.get("VERSION_ID", ""), "pretty": rel.get("PRETTY_NAME", ""),
+            "almalinux": read_text("/etc/almalinux-release").strip(),
+            "arch": u.machine, "kernel": u.release}
+
+
+def _rpm():
+    """rpm-query's als 'nobody': rpm opent de database dan alleen-lezen met een
+    privé-omgeving. Als root zou rpm de omgevingsbestanden /var/lib/rpm/__db.*
+    aanmaken of bijwerken, en de preflight mag niets wijzigen."""
+    sp = which("setpriv")
+    if os.geteuid() == 0 and sp:
+        return [sp, "--reuid=65534", "--regid=65534", "--clear-groups", "--", "rpm"]
+    return ["rpm"]
+
+
+def rpm_q(names):
+    """Geeft {naam: [versie-release.arch, ...]} (lege lijst = niet geïnstalleerd)."""
+    res = dict((n, []) for n in names)
+    if not names:
+        return res
+    rc, out, _ = run(_rpm() + ["-q", "--qf", "%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n"] + list(names), timeout=60)
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) == 2 and p[0] in res:
+            res[p[0]].append(p[1])
+    return res
+
+
+def rpm_owner(path):
+    rc, out, _ = run(_rpm() + ["-qf", "--qf", "%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n", path], timeout=30)
+    if rc != 0 or "not owned" in out:
+        return None
+    return out.strip().splitlines()[0] if out.strip() else None
+
+
+def ldconfig_cache():
+    """{soname: [paden]} voor x86-64 uit 'ldconfig -p'."""
+    ld = which("ldconfig") or "/sbin/ldconfig"
+    rc, out, _ = run([ld, "-p"], timeout=30)
+    d = {}
+    for line in out.splitlines()[1:]:
+        m = re.match(r'\s*(\S+)\s+\(([^)]*)\)\s+=>\s+(\S+)', line)
+        if m and "x86-64" in m.group(2):
+            d.setdefault(m.group(1), []).append(m.group(3))
+    return d
+
+
+# ---------------------------------------------------------------------------
+# Dovecot
+
+def dovecot_version(binary=DOVECOT, env=None):
+    rc, out, err = run([binary, "--version"], timeout=30, env=env)
+    return out.strip() if rc == 0 else None
+
+
+def build_options(binary=DOVECOT, env=None):
+    rc, out, err = run([binary, "--build-options"], timeout=30, env=env)
+    return out if rc == 0 else ""
+
+
+def parse_build_options(text):
+    """{'Mail storages': {'maildir', ...}, ...}"""
+    res = {}
+    for line in text.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            res[k.strip()] = set(v.split())
+    return res
+
+
+def doveconf_n(binary=DOVECONF, env=None):
+    return run([binary, "-n"], timeout=60, env=env)
+
+
+def parse_doveconf(text):
+    """Leest de uitvoer van 'doveconf -n'. Geeft (entries, header) met
+    entries = [(pad-tuple, sleutel, waarde)]."""
+    stack, entries, header = [], [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            header.append(line)
+            continue
+        if line == "}":
+            if stack:
+                stack.pop()
+            continue
+        if line.endswith("{") and "=" not in line.split("{", 1)[0]:
+            stack.append(line[:-1].strip())
+            continue
+        if "=" in line:
+            k, v = line.split("=", 1)
+            entries.append((tuple(stack), k.strip(), v.strip()))
+        else:
+            entries.append((tuple(stack), line, None))
+    return entries, header
+
+
+def normalized_doveconf(text):
+    """doveconf -n zonder de koptekst (versie, OS, hostnaam)."""
+    return "\n".join(l for l in text.splitlines() if not l.startswith("#")) + "\n"
+
+
+def setting_keys(entries):
+    """Instellingsnamen met hun blokpad, zonder waarden (voor vergelijking
+    met de geteste configuratie)."""
+    keys = set()
+    for path, k, v in entries:
+        p = [re.sub(r'\s+.*$', '', s) for s in path]   # 'service imap' -> 'service'
+        keys.add("/".join(p + [k]))
+    return keys
+
+
+def active_plugins(entries):
+    """Actieve mail- en Sieve-plugins: {naam: [context, ...]}."""
+    plugins = {}
+    for path, k, v in entries:
+        scope = " / ".join(path[:-1]) or "globaal"
+        if path and path[-1] in ("mail_plugins", "sieve_plugins") and (v or "").lower() == "yes":
+            plugins.setdefault(k, []).append(scope)
+        elif k in ("mail_plugins", "sieve_plugins") and v and v.lower() not in ("yes", "no"):
+            for n in v.replace("$mail_plugins", "").replace("$SET:mail_plugins", "").split():
+                plugins.setdefault(n, []).append(" / ".join(path) or "globaal")
+    return plugins
+
+
+def setting(entries, key, path=None):
+    vals = [v for p, k, v in entries if k == key and (path is None or p == tuple(path))]
+    return vals
+
+
+def auth_drivers(entries):
+    drivers = set()
+    for path, k, v in entries:
+        if k in ("passdb_driver", "userdb_driver", "driver") and path and path[-1].split()[0] in ("passdb", "userdb"):
+            drivers.add(v)
+    return drivers
+
+
+def dovecot_libdir():
+    """Map met libdovecot.so.0 op de server (None als niet gevonden)."""
+    for d in LIB_DIRS:
+        if os.path.exists(os.path.join(d, "libdovecot.so.0")):
+            return d
+    return None
+
+
+def module_files(base=None):
+    """Alle .so-bestanden onder de Dovecot-bibliotheekmap (relatief), dus
+    plugins, auth-, doveadm-, settings- en sieve-modules."""
+    base = base or dovecot_libdir()
+    res = []
+    if not base:
+        return res
+    for dp, dns, fns in os.walk(base):
+        for fn in fns:
+            if fn.endswith(".so"):
+                res.append(os.path.relpath(os.path.join(dp, fn), base))
+    return sorted(res)
+
+
+def plugin_module(name, modules):
+    pat = re.compile(r'(^|/)lib\d+_%s_plugin\.so$' % re.escape(name))
+    return [m for m in modules if pat.search(m)]
+
+
+def listening():
+    """Luisterende TCP-poorten en unix-sockets van dovecot."""
+    ports, sockets = set(), set()
+    rc, out, _ = run(["ss", "-H", "-ltnp"], timeout=20)
+    for line in out.splitlines():
+        if '"dovecot"' in line:
+            f = line.split()
+            if len(f) >= 4:
+                ports.add(int(f[3].rsplit(":", 1)[1]))
+    rc, out, _ = run(["ss", "-H", "-lxp"], timeout=20)
+    for line in out.splitlines():
+        if '"dovecot"' in line:
+            for f in line.split():
+                if f.startswith("/"):
+                    sockets.add(f)
+    return sorted(ports), sorted(sockets)
+
+
+def master_pid():
+    for p in ("/run/dovecot/master.pid", "/var/run/dovecot/master.pid"):
+        t = read_text(p).strip()
+        if t.isdigit() and os.path.exists("/proc/" + t):
+            return int(t)
+    return None
+
+
+def dovecot_processes():
+    res = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            exe = os.readlink("/proc/%s/exe" % pid)
+        except OSError:
+            continue
+        if "/dovecot" in exe:
+            res.append((int(pid), exe))
+    return res
+
+
+# ---------------------------------------------------------------------------
+# DirectAdmin en CustomBuild
+
+DA_OPTION_KEYS = (
+    "dovecot", "dovecot_conf", "pigeonhole", "dovecot_fts", "exim", "eximconf", "eximconf_release",
+    "roundcube", "webserver", "php1_release", "php1_mode", "mysql", "mysql_inst", "mariadb",
+    "clamav", "clamav_exim", "spamd", "spamassassin_utils", "easy_spam_fighter", "blockcracking",
+    "cron", "cron_frequency", "updates", "webapps_updates", "da_autoupdate", "mail_sni",
+)
+
+
+def da_version():
+    binary = DA_DIR + "/directadmin"
+    if not os.path.exists(binary):
+        return None
+    for arg in ("version", "v"):
+        rc, out, err = run([binary, arg], timeout=20)
+        m = re.search(r'\b(1\.\d{2,3}(?:\.\d+)?)\b', out + " " + err)
+        if m:
+            return m.group(1)
+    return "onbekend"
+
+
+def da_options():
+    """Alleen de toegestane, niet-gevoelige sleutels uit options.conf."""
+    res = {}
+    for line in read_text(CB_DIR + "/options.conf").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            k = k.strip()
+            if k in DA_OPTION_KEYS:
+                res[k] = v.strip()
+    return res
+
+
+def da_versions(fname):
+    res = {}
+    for line in read_text(os.path.join(CB_DIR, fname)).splitlines():
+        p = line.strip().split(":")
+        if len(p) >= 2 and p[0] in ("dovecot", "pigeonhole", "exim", "roundcubemail", "xapian-core"):
+            res[p[0]] = p[1]
+    return res
+
+
+def custom_overrides():
+    d = os.path.join(CB_DIR, "custom", "dovecot")
+    res = []
+    for dp, _, fns in os.walk(d):
+        for fn in fns:
+            res.append(os.path.relpath(os.path.join(dp, fn), CB_DIR))
+    return sorted(res)
+
+
+def custombuild_cache():
+    res = []
+    d = os.path.join(CB_DIR, "cache")
+    try:
+        for fn in os.listdir(d):
+            if fn.startswith(("dovecot-2.", "dovecot-pigeonhole-", "pigeonhole-")):
+                res.append(fn)
+    except OSError:
+        pass
+    return sorted(res)
+
+
+def custombuild_activity(exclude_pids=()):
+    """Processen die op een lopende CustomBuild-build wijzen."""
+    hits = []
+    me = set(exclude_pids) | {os.getpid(), os.getppid()}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) in me:
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        except (IOError, OSError):
+            continue
+        try:
+            cwd = os.readlink("/proc/%s/cwd" % pid)
+        except OSError:
+            cwd = ""
+        if not cmd:
+            continue
+        if (re.search(r'(^|/)(da|directadmin)\s+build\b', cmd) or "/custombuild/build" in cmd
+                or cwd.startswith(CB_DIR)):
+            hits.append("pid %s: %s" % (pid, cmd[:120]))
+    queue = read_text(DA_DIR + "/data/task.queue")
+    for line in queue.splitlines():
+        if re.search(r'custombuild|action=build|build_', line, re.I):
+            hits.append("DirectAdmin-takenwachtrij: build-taak gepland")
+            break
+    return hits
+
+
+# ---------------------------------------------------------------------------
+# Exim, Roundcube, systemd, SELinux, schijfruimte
+
+def exim_info():
+    exim = which("exim") or ("/usr/sbin/exim" if os.path.exists("/usr/sbin/exim") else None)
+    info = {"binary": exim}
+    if not exim:
+        return info
+    rc, out, err = run([exim, "-bV"], timeout=30)
+    m = re.search(r'Exim version (\S+)', out)
+    info["version"] = m.group(1) if m else None
+    conf = "/etc/exim.conf"
+    m = re.search(r'Configuration file(?: search path)? is (\S+)', out)
+    if m and os.path.exists(m.group(1)):
+        conf = m.group(1)
+    text = read_text(conf)
+    info["config"] = conf if text else None
+    info["lmtp_transport"] = bool(re.search(r'(?m)^\s*driver\s*=\s*lmtp\b', text))
+    info["lmtp_sockets"] = sorted(set(re.findall(r'(?m)^\s*socket\s*=\s*(\S+)', text)))
+    info["dovecot_auth"] = bool(re.search(r'(?m)^\s*driver\s*=\s*dovecot\b', text))
+    info["dovecot_lda"] = "dovecot-lda" in text
+    rc, out, err = run([exim, "-bpc"], timeout=30)
+    info["queue"] = int(out.strip()) if rc == 0 and out.strip().isdigit() else None
+    return info
+
+
+def roundcube_info():
+    for d in ("/var/www/html/roundcube", "/var/www/roundcube", "/var/www/html/webmail"):
+        ini = os.path.join(d, "program/include/iniset.php")
+        if os.path.exists(ini):
+            m = re.search(r"RCMAIL_VERSION'\s*,\s*'([^']+)'", read_text(ini))
+            conf = read_text(os.path.join(d, "config/config.inc.php"))
+            plugins = []
+            m2 = re.search(r"\$config\['plugins'\]\s*=\s*(?:array\(|\[)(.*?)(?:\)|\])\s*;", conf, re.S)
+            if m2:
+                plugins = re.findall(r"['\"]([\w-]+)['\"]", m2.group(1))
+            ms = {}
+            for k in ("managesieve_host", "managesieve_port", "managesieve_usetls"):
+                m3 = re.search(r"\$config\['%s'\]\s*=\s*([^;]+);" % k, conf)
+                if m3:
+                    ms[k] = m3.group(1).strip()
+            imap = re.search(r"\$config\['(?:imap_host|default_host)'\]\s*=\s*([^;]+);", conf)
+            return {"dir": d, "version": m.group(1) if m else None, "plugins": plugins,
+                    "managesieve": ms, "imap_host": imap.group(1).strip() if imap else None}
+    return None
+
+
+def unit_info(name):
+    props = "Id,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,DropInPaths,ExecStart,MainPID,Type"
+    rc, out, _ = run(["systemctl", "show", name, "-p", props], timeout=20)
+    res = {}
+    for line in out.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            res[k] = v
+    return res
+
+
+def selinux_mode():
+    rc, out, _ = run(["getenforce"], timeout=10)
+    if rc == 0 and out.strip():
+        return out.strip()
+    t = read_text("/sys/fs/selinux/enforce").strip()
+    if t == "1":
+        return "Enforcing"
+    if t == "0":
+        return "Permissive"
+    return "Disabled"
+
+
+def free_bytes(path):
+    """(vrije bytes, vrije inodes, bestaand pad). Bestandssystemen zonder
+    vaste inodetabel (bijv. btrfs) melden 0 inodes; die tellen als onbeperkt."""
+    while path and not os.path.exists(path):
+        path = os.path.dirname(path)
+    st = os.statvfs(path or "/")
+    inodes = st.f_favail if st.f_files else 2 ** 31
+    return st.f_bavail * st.f_frsize, inodes, path or "/"
+
+
+def same_fs(a, b):
+    def dev(p):
+        while p and not os.path.exists(p):
+            p = os.path.dirname(p)
+        return os.stat(p or "/").st_dev
+    return dev(a) == dev(b)
+
+
+def security_measures(entries):
+    res = []
+
+    def first(key, path=None):
+        v = setting(entries, key, path)
+        return v[0] if v else None
+
+    for k in ("auth_cache_size", "auth_mechanisms", "auth_allow_cleartext", "ssl", "ssl_min_protocol",
+              "auth_failure_delay", "mail_max_userip_connections", "login_trusted_networks"):
+        v = first(k)
+        if v is not None:
+            res.append("%s = %s" % (k, v))
+    for p, k, v in entries:
+        if p and p[0] in ("service imap-login", "service pop3-login", "service imap",
+                          "service managesieve-login") and k in (
+                "restart_request_count", "client_limit", "process_limit", "service_count"):
+            res.append("%s: %s = %s" % (p[0], k, v))
+    fw = []
+    if os.path.exists("/etc/csf/csf.conf"):
+        fw.append("CSF/LFD")
+    rc, out, _ = run(["systemctl", "is-active", "firewalld", "fail2ban", "lfd", "csf"], timeout=20)
+    for name, st in zip(("firewalld", "fail2ban", "lfd", "csf"), out.split()):
+        if st == "active":
+            fw.append(name)
+    if fw:
+        res.append("firewall/blokkering: " + ", ".join(sorted(set(fw))))
+    da_conf = read_text(DA_DIR + "/conf/directadmin.conf")
+    m = re.search(r'(?m)^brute_force_log_scanner=(\d+)', da_conf)
+    if m:
+        res.append("DirectAdmin brute-force-monitor: %s" % ("aan" if m.group(1) != "0" else "uit"))
+    return res

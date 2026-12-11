@@ -3,8 +3,8 @@
 #  - patches/debian/* moeten byte-identiek zijn aan debian/patches/* uit het
 #    zojuist via de Debian-vertrouwensketen geverifieerde bronpakket;
 #  - patches/debian/series.debian moet identiek zijn aan Debians series;
-#  - patches/directadmin/* moeten byte-identiek zijn aan custombuild/patches/*
-#    uit het officiële DirectAdmin-pakket (indien meegegeven).
+#  - de vastgelegde SHA-256 van de DirectAdmin-patches (patches/SHA256SUMS)
+#    wordt vergeleken met het actuele DirectAdmin-pakket (indien meegegeven).
 # Gebruik: verify-patch-provenance.sh <repo-root> <debian-uitvoer> [directadmin-uitvoer]
 set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; DEB="$(cd "$2" && pwd)"; DA="${3:-}"
@@ -23,16 +23,17 @@ while read -r p; do
   case "$p" in ''|'#'*) continue;; esac
   [ -f "$ROOT/patches/debian/$p" ] || { annotate error "Debian-patch ontbreekt" "$p ontbreekt in patches/debian"; fail=1; }
 done < "$DEB/debian/patches/series"
+# DirectAdmin-patches staan niet in de repository; alleen hun SHA-256 (in
+# patches/SHA256SUMS) wordt vergeleken met het actuele DirectAdmin-pakket.
 if [ -n "$DA" ] && [ -d "$DA/custombuild/patches" ]; then
-  for f in "$ROOT"/patches/directadmin/*.patch; do
-    b="$(basename "$f")"
+  while read -r h b; do
     if [ -f "$DA/custombuild/patches/$b" ]; then
-      cmp -s "$f" "$DA/custombuild/patches/$b" \
-        || { annotate warning "DirectAdmin-patch gewijzigd" "$b verschilt van de actuele DirectAdmin-versie; beoordeel de wijziging"; }
+      [ "$(sha256sum "$DA/custombuild/patches/$b" | cut -d' ' -f1)" = "$h" ] \
+        || { annotate warning "DirectAdmin-patch gewijzigd" "$b verschilt van de vastgelegde versie; beoordeel de wijziging"; }
     else
       annotate warning "DirectAdmin-patch verdwenen" "$b staat niet meer in het actuele DirectAdmin-pakket"
     fi
-  done
+  done < <(sed -n 's#^\([0-9a-f]\{64\}\)  directadmin/#\1 #p' "$ROOT/patches/SHA256SUMS")
 fi
 # Upstream-fixes (patches/upstream/<repo>-<sha>-*.patch) moeten letterlijk de
 # upstream-commit zijn: commit-id uit de kop en de volledige diff worden

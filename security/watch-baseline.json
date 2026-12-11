@@ -4,7 +4,7 @@
   "upstream_tags": {"core": "2.4.5", "pigeonhole": "2.4.5"},
   "directadmin": {
     "versions_regels": ["dovecot:2.4.5:"],
-    "configuratie": "directadmin/custombuild-1.717"
+    "configuratie": "directadmin/SHA256SUMS"
   },
   "debian_einde_ondersteuning": {
     "trixie_beveiliging": "2028-08-09",

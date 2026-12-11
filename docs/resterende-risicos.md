@@ -52,10 +52,19 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 - De CVE-regressietests (`tests/functional/cve_tests.py`) bewijzen per CVE
   één aanvalspad, niet alle varianten. Voor de overige CVE's steunt de status
   op de patch (zie de matrix) en de upstream-unittests.
+- Sinds fase 2 ook getest in een AlmaLinux 8-VM met systemd en SELinux
+  (permissive): installatie, rollback en foutscenario's met de echte
+  scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB.
+  Daarnaast een belasting- en stabiliteitstest en een ABI-vergelijking. Zie
+  `docs/productie-gereedheid.md`.
 - Niet getest: FTS (niet gebouwd), LDAP-authenticatie (wel gebouwd, niet in
-  gebruik), echte Exim- en Roundcube-integratie (alleen op protocolniveau
-  nagebootst), systemd (de container draait zonder systemd), CSF, SELinux,
-  belasting en langdurige werking.
+  gebruik), DirectAdmin zelf en CustomBuild, CSF, SELinux enforcing, echt
+  verkeer en langdurige werking.
+- De ABI-versie is gelijk, maar de Debian-patches wijzigen de indeling van
+  structuren (bijvoorbeeld `struct message_address_list`). Plugins van
+  buiten het artifact die tegen de oude headers zijn gebouwd, kunnen
+  daardoor geheugen verkeerd lezen; de preflight blokkeert actieve en
+  doveadm-plugins die niet in het artifact zitten.
 - Eén upstream-test faalt bekend en wordt zichtbaar als waarschuwing
   gerapporteerd (`tests/known-upstream-failures.txt`): Pigeonhole
   `pipe/errors.svtest` 'Timeout'. Oorzaak is een fout in upstream
@@ -66,8 +75,11 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   DirectAdmin-configuratie niet aan.
 - De tests gebruiken de standaardconfiguratie van DirectAdmin 1.717 plus de
   opgegeven maatregelen van DA01. De werkelijke configuratie van DA01 kan
-  afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met
-  `reports/tests/doveconf-n.txt` uit het artifact.
+  afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met de
+  vingerafdruk van de geteste configuratie in het artifact:
+  `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
+  Het artifact bevat alleen namen van instellingen en hashes van waarden,
+  niet de DirectAdmin-configuratie zelf (licentie).
 
 ## 4. Afhankelijkheid van Debian
 
@@ -95,8 +107,9 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   geïnstalleerd (RPM-handtekeningen worden gecontroleerd). De bouwomgeving kan
   daardoor tussen builds verschillen; de exacte versies staan in
   `reports/build/build-packages.tsv`.
-- Ondertekende attestaties staan standaard uit (zie `docs/supply-chain.md`).
-  Zonder attestatie steunt de integriteit van het artifact op `SHA256SUMS`, de
+- Ondertekende attestaties worden gemaakt voor runs op `main` en handmatig
+  gestarte runs (de repository is openbaar), niet voor pull requests. Zonder
+  attestatie steunt de integriteit van het artifact op `SHA256SUMS`, de
   onondertekende provenance en het CI-log.
 - Bit-voor-bit-reproduceerbaarheid van de binaries is nog niet aangetoond.
   De tarballs zijn deterministisch opgebouwd.
@@ -104,9 +117,11 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 ## 6. Operationeel op DA01
 
 - De integratie met CustomBuild is niet op een echte DirectAdmin-server
-  gevalideerd. Een testserver is nodig vóór installatie op DA01.
+  gevalideerd. Er is geen testserver; de vervangende VM-tests en hun grenzen
+  staan in `docs/productie-gereedheid.md`.
 - `da build dovecot` kan de build overschrijven met een ongepatchte versie
-  (zie `docs/directadmin-integratie.md`). Bewaking is als concept beschreven.
+  (zie `docs/directadmin-integratie.md`). `monitor-da8-security.sh` meldt dat
+  (dagelijks via cron, door de beheerder in te stellen).
 - Gebruikt DA01 FTS (Xapian/flatcurve)? Deze build bevat geen FTS. Dit moet
   vóór installatie bevestigd worden; anders werkt zoeken in mailboxen anders.
 - Na een rollback zijn alle kwetsbaarheden terug. De bestaande maatregelen op

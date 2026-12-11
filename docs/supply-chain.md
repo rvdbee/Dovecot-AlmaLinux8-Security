@@ -10,9 +10,20 @@ controleren is, staat dat hieronder expliciet.
 |---|---|---|
 | Upstream-tarballs Dovecot en Pigeonhole 2.4.1-4 (dovecot.org) | OpenPGP-handtekening (`.sig`) met sleutel `EF0882079FD4ED32BF8B23B2A1B09EF84EDC5219`; het sleutelbestand zelf is vastgezet op SHA-512 (onafhankelijk bevestigd via Gentoo). Daarnaast SHA-512 tegen Alpine aports en SHA-256 tegen `sources/sha256sums.lock`. | Cryptografisch, drie onafhankelijke ankers |
 | Debian-beveiligingspatches (`1:2.4.1+dfsg1-6+deb13u7`) | apt met de archiefsleutels uit het vastgezette `debian:trixie`-image → `InRelease` → `Sources` → `.dsc` → `dpkg-source --require-valid-signature` met de handtekening van de uploader (debian-keyring). Elke CI-run controleert dat `patches/debian/*` byte-identiek is aan die bron. | Cryptografisch |
-| DirectAdmin-patch en -configuratie | Download via TLS van `download.directadmin.com` (versie via DNS TXT `current-version.directadmin.com`), SHA-256 vastgelegd in `directadmin/custombuild-1.717/`. DirectAdmin publiceert geen handtekeningen. | Alleen TLS + vastgelegde checksum |
+| DirectAdmin-patch en -configuratie | Tijdens build en test opgehaald via TLS van `download.directadmin.com` (vastgezette versie in `directadmin/pin.env`); SHA-256 van het pakket en van elk gebruikt bestand vastgelegd (`directadmin/SHA256SUMS`). Niet in de repository (licentie). DirectAdmin publiceert geen handtekeningen. | Alleen TLS + vastgelegde checksums |
 
 Details en checksums: `docs/herkomst-en-verificatie.md`.
+
+Alleen voor de tests in de tijdelijke VM's (komen niet in het artifact):
+
+| Bron | Controle |
+|---|---|
+| AlmaLinux 8 GenericCloud-image (`tests/vm/versions.env`) | `CHECKSUM` met OpenPGP-handtekening van de AlmaLinux 8-sleutel (vingerafdruk vastgezet) en daarnaast de vastgezette SHA-256 van het image |
+| Exim 4.100.3 (bron) | OpenPGP-handtekening van de Exim-onderhouders (sleutel-ID vastgezet) en vastgezette SHA-256 |
+| Roundcube 1.7.7 (complete-tarball) | OpenPGP-handtekening "Roundcube Developers" (sleutel-ID vastgezet) en vastgezette SHA-256 |
+| PHP, MariaDB, httpd en overige RPM's in de VM | Officiële AlmaLinux 8-repositories met `gpgcheck=1` (gecontroleerd vóór de installatie) |
+| Container-images voor de belastingtest en de ABI-controle | Hetzelfde vastgezette `almalinux`-digest als de build |
+| QEMU, libabigail (`abidiff`) en GnuPG op de runner | Ubuntu-archief via `apt` (ondertekende archiefmetadata); bronnen van derden op de runner-image worden niet gebruikt (`scripts/lib/apt.sh`) |
 
 ## 2. Bouwomgeving
 
@@ -37,7 +48,8 @@ Details en checksums: `docs/herkomst-en-verificatie.md`.
 | Maatregel | Invulling |
 |---|---|
 | Alleen tijdelijke GitHub-hosted runners | `ubuntu-24.04`; geen self-hosted runners |
-| Minimale rechten | Standaard `contents: read`. Alleen de optionele attestatiejob krijgt `id-token: write` + `attestations: write`; alleen de rapportjob van de Security-watch krijgt `issues: write`. |
+| Minimale rechten | Standaard `contents: read`. De jobs die build-artifacts van een eerdere run kunnen hergebruiken (artifact, VM-tests, ABI, belasting) krijgen daarnaast alleen `actions: read`. Alleen de optionele attestatiejob krijgt `id-token: write` + `attestations: write`; alleen de rapportjob van de Security-watch krijgt `issues: write`. |
+| Pull requests van buiten | Draaien met het leestoken van `pull_request`, zonder secrets en zonder schrijfrechten; de attestatiejob draait nooit bij een pull request. Een release voor productie is altijd een handmatige stap van de eigenaar. |
 | Geen secrets | Er worden geen secrets gebruikt; `persist-credentials: false` bij elke checkout. |
 | Geen onvertrouwde triggers | Geen `pull_request_target`; geen `workflow_run`. |
 | Actions vastgezet op commit-SHA | zie tabel hieronder |
@@ -62,7 +74,9 @@ Elke geslaagde run van *Build en test* levert het artifact
 - `SHA256SUMS` over alle bestanden; het manifest `file-sha256sums.txt` per
   geïnstalleerd bestand;
 - `sbom.cdx.json`: CycloneDX 1.5 met de upstream-bron (hash, commit), elke
-  toegepaste patch met de CVE's die hij oplost, de runtime-RPM's en de toolchain;
+  toegepaste patch met de CVE's die hij oplost, de runtime-RPM's en de toolchain.
+  De DirectAdmin-patch staat niet in de repository; de SBOM verwijst daarvoor
+  naar het vastgezette DirectAdmin-pakket en vermeldt de SHA-256 van de patch;
 - `provenance.intoto.json`: SLSA v1-provenance (in-toto statement),
   **onondertekend**: commit, workflow, run-id, bronnen en hashes;
 - de rapporten (build, tests, CVE-regressie, rollback, herkomst).
@@ -112,18 +126,61 @@ gh attestation verify dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz \
 
 ## 6. Licenties
 
-- Dovecot: LGPL-2.1 en MIT (zie `COPYING` in de upstream-tarball);
-  Pigeonhole: LGPL-2.1. In een openbare repository zijn de build-artifacts
-  door iedereen met een GitHub-account te downloaden; dat geldt als
-  verspreiding. De LGPL vraagt dan dat bron en wijzigingen beschikbaar zijn:
-  de patches staan in deze repository en de upstream-bron is met commit en
-  hash vastgelegd.
-- Debian-patches vallen onder de licentie van het upstream-bestand dat ze
-  wijzigen (zie `debian/copyright` in het Debian-bronpakket).
-- `dovecot-log-pid.patch` komt uit het DirectAdmin-pakket; het is een kleine
-  wijziging aan Dovecot-code.
-- `directadmin/custombuild-1.717/` bevat ongewijzigde bestanden uit het
-  openbaar downloadbare DirectAdmin-pakket, alleen als referentie voor de
-  tests. Het auteursrecht daarop ligt bij DirectAdmin.
-- De scripts in deze repository hebben (nog) geen licentie. Anderen mogen ze
-  daardoor wel bekijken, maar niet hergebruiken.
+| Onderdeel | Licentie | Gevolg voor deze repository |
+|---|---|---|
+| Dovecot | LGPL-2.1 en MIT (zie `COPYING` in de upstream-tarball) | Build-artifacts van een openbare repository zijn door iedereen met een GitHub-account te downloaden; dat geldt als verspreiding. De LGPL vraagt dan dat bron en wijzigingen beschikbaar zijn: de patches staan in deze repository, de upstream-bron is met commit en hash vastgelegd, en de gepatchte bron zit als CustomBuild-bronpakket in elk artifact. |
+| Pigeonhole | LGPL-2.1 | Idem. |
+| Debian-patches | Licentie van het upstream-bestand dat ze wijzigen (`debian/copyright` in het Debian-bronpakket) | Ongewijzigd overgenomen, met herkomstbewijs. |
+| Upstream-fix 58b051c84 | Dovecot-licentie | Letterlijk de upstream-commit. |
+| DirectAdmin (CustomBuild-configuratie, `dovecot-log-pid.patch`) | Eigen licentie van DirectAdmin; geen open licentie | Zie hieronder. |
+| Eigen scripts, workflows, tests en documentatie | MIT (`LICENSE`, copyright rvdbee; keuze eigenaar 11 december 2026) | Vrij te hergebruiken met behoud van de copyrightvermelding. |
+
+**DirectAdmin-bestanden.** De licentieovereenkomst van DirectAdmin
+(<https://directadmin.com/agreement.php>) zegt dat de gebruiker geen kopieën
+van de software maakt of laat maken, behalve waar de overeenkomst of
+DirectAdmin dat toestaat, en dat alle rechten bij DirectAdmin blijven. Voor
+de CustomBuild-bestanden bestaat geen open licentie. Dat het pakket openbaar
+te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
+
+- staan er sinds 11 december 2026 geen DirectAdmin-bestanden meer in de
+  repository; `scripts/directadmin/fetch.sh` haalt ze tijdens build en test
+  op uit het officiële pakket en controleert de SHA-256 van het pakket en van
+  elk bestand (`directadmin/pin.env`, `directadmin/SHA256SUMS`);
+- worden ze nooit als workflow-artifact geüpload en komt hun inhoud niet in
+  de logs; de broninventarisatie deelt alleen versieregels en checksums. De
+  VM-integratietest gebruikt de Exim-configuratie en de Exim-`Makefile` uit
+  hetzelfde pakket binnen de tijdelijke VM en logt alleen bestandsnamen,
+  checksums, de afwijkingen die de test bewust maakt en de Exim-logs van de
+  testberichten. Exim haalt in foutmeldingen soms een expansie uit
+  `exim.conf` aan; zo'n aanhaling wordt vóór het loggen vervangen door
+  `<expansie uit exim.conf weggelaten>`. Ook `doveconf -n` met
+  de DirectAdmin-configuratie komt niet in logs of artifacts: alleen een
+  vingerafdruk met de namen van de instellingen en een hash per waarde
+  (`scripts/lib/conf_digest.py`), waarmee een beheerder de eigen server kan
+  vergelijken met de geteste configuratie;
+- bevat het binaire installatie-artifact wel het effect van
+  `dovecot-log-pid.patch` (één regel: `LOG_PID` bij syslog), net als elke
+  build die CustomBuild zelf maakt. Het CustomBuild-bronpakket in het
+  artifact bevat die patch niet (CustomBuild past hem zelf toe);
+- zijn op 11 december 2026, op verzoek van de eigenaar, alle CI-logs en
+  -artifacts gewist waarin DirectAdmin-bestanden of een volledige weergave
+  van de DirectAdmin-configuratie stonden: de broninventarisaties van vóór
+  de verwijdering, de onderzoeksrun, en van de builds de functionele tests
+  (`doveconf -n` in het log), de testrapporten, de rollbacktests, de
+  ABI-controle en de opleverpakketten. Later die dag ook de logs van drie
+  runs met een VM-integratietest en de artifacts van twee daarvan: in één
+  haalde een Exim-foutmelding een expansie uit `exim.conf` aan (vóór de
+  redactie hierboven), in twee toonde een diagnoseregel een
+  lookup-specificatie uit `exim.conf`. Sindsdien
+  drukt de diagnose alleen af wat op een witte lijst staat: vaste
+  Exim-meldingen, router- en transportnamen, paden, foutcodes en
+  bestandsrechten. De runs zelf en hun uitkomst per job zijn nog zichtbaar. Een nieuwe scan van alle overgebleven logs, ook van de
+  base64-gecodeerde rapportbundels, vond daarna geen DirectAdmin-bestanden
+  of configuratieweergaven meer;
+- staan de eerdere kopieën nog in de Git-geschiedenis van vóór 11 december
+  2026 (commits tot en met `c7e081a`). De eigenaar heeft ervoor gekozen die
+  geschiedenis niet te herschrijven.
+
+Dit is een feitelijke inventarisatie, geen juridisch advies. Wie zekerheid
+wil over het gebruik van DirectAdmin-bestanden in een openbare repository,
+kan DirectAdmin om toestemming vragen.

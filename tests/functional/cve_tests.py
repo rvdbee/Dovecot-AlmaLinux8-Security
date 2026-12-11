@@ -279,41 +279,79 @@ def c_thread_refs():
         dur, (" (%s: %s)" % (type(err).__name__, err)) if err else "")
 
 
+# Alleen tekens uit het base64-alfabet, maar vijf tekens: het laatste blok is
+# onvolledig, dus base64_decode() in de auth-server weigert de invoer.
+BAD_B64 = b"QUJDR"
+
+
 @cve(["CVE-2025-59028"], "SASL: ongeldige base64 mag de auth-verbinding van het login-proces niet verbreken")
 def c_sasl_base64():
     """Kwetsbaar gedrag: de auth-server verbreekt bij ongeldige base64 in een
     SASL-vervolgantwoord de verbinding met het login-proces, waardoor andere
-    aanmeldingen via dat proces mislukken. Gecontroleerd door na de ongeldige
-    invoer op dezelfde verbinding opnieuw aan te melden en de logs na te gaan."""
+    aanmeldingen via dat proces mislukken.
+
+    De test stuurt de volgende aanmelding (a2 LOGIN) in dezelfde schrijfactie
+    mee als de ongeldige base64. Het login-proces verwerkt a2 dan direct na
+    het FAIL-antwoord van de auth-server, in dezelfde ioloop-ronde, en ziet
+    het EOF van de verbroken verbinding pas in de volgende ronde
+    (connection_input_default leest één keer per ronde; io_loop_call_pending
+    draait vóór de volgende epoll_wait). In de kwetsbare build gaat a2
+    daardoor altijd verloren ('Temporary authentication failure', en in het
+    log 'Auth connection closed with 1 pending requests'); in de gepatchte
+    build slaagt a2. Wie a2 pas na het antwoord op a1 stuurt, ziet het lek
+    maar soms: een login-proces dat al langer dan 5 s bestaat, maakt meteen
+    opnieuw verbinding. Drie pogingen, elk op een nieuwe verbinding.
+
+    De ongeldige invoer bestaat alleen uit tekens van het base64-alfabet, met
+    een onvolledig blok van vier tekens. Tekens buiten het alfabet houdt de
+    patch voor CVE-2026-33603 al in het login-proces tegen ('Invalid base64 in
+    response'); dan zou de reparatie in de auth-server zelf niet getest
+    worden. De test controleert daarom dat het antwoord op a1 van de
+    auth-server komt ('Invalid base64 data in continued response')."""
     before = log_size()
-    s = socket.create_connection((HOST, 993), timeout=20)
-    s = ctx().wrap_socket(s)
-    f = s.makefile("rb")
-    f.readline()
-    s.sendall(b"a1 AUTHENTICATE PLAIN\r\n")
-    f.readline()
-    s.sendall(b"!!!geen-base64!!!\r\n")
-    first = f.readline()
-    s.sendall(('a2 LOGIN "%s" "%s"\r\n' % USER).encode())
-    second = b""
-    try:
-        while True:
-            line = f.readline()
-            if not line:
-                break
-            if line.startswith(b"a2 "):
-                second = line
-                break
-    except (socket.timeout, OSError):
-        pass
-    s.close()
+    tries = []
+    for _ in range(3):
+        s = socket.create_connection((HOST, 993), timeout=20)
+        s = ctx().wrap_socket(s)
+        f = s.makefile("rb")
+        f.readline()
+        s.sendall(b"a1 AUTHENTICATE PLAIN\r\n")
+        f.readline()
+        t0 = time.time()
+        s.sendall(BAD_B64 + b"\r\n" + ('a2 LOGIN "%s" "%s"\r\n' % USER).encode())
+        first, second, waiting = b"", b"", False
+        try:
+            while True:
+                line = f.readline()
+                if not line:
+                    break
+                if line.startswith(b"a1 "):
+                    first = line
+                elif b"Waiting for authentication" in line:
+                    waiting = True
+                elif line.startswith(b"a2 "):
+                    second = line
+                    break
+        except (socket.timeout, OSError):
+            pass
+        tries.append((first, second, waiting, time.time() - t0))
+        s.close()
+        time.sleep(0.3)
     time.sleep(1)
+    for first, _, _, _ in tries:
+        if b"Invalid base64 data in continued response" not in first:
+            raise RuntimeError("de ongeldige invoer bereikte de auth-server niet; antwoord op a1: %r"
+                               % first.strip()[:80])
     lines = new_log_lines(before)
-    disc = [l for l in lines if re.search(r"(?i)disconnected from auth|auth.*(connection|client).*(lost|disconnect)|"
-                                         r"Authentication client .* (broken|sent)", l)]
-    vulnerable = (not second.startswith(b"a2 OK")) or bool(disc) or bool(panics(lines))
-    return vulnerable, "na ongeldige base64: %r; herhaalde login: %r; auth-verbreking in log: %d" % (
-        first.strip()[:80], second.strip()[:80], len(disc))
+    disc = [l for l in lines if re.search(r"Auth connection closed with|Error sending request to auth server|"
+                                         r"Disconnected from auth server|auth client \d+ disconnected with", l)]
+    hits = [t for t in tries if t[2] or not t[1].startswith(b"a2 OK")]
+    vulnerable = bool(hits) or bool(disc) or bool(panics(lines))
+    first, second, waiting, took = (hits or tries)[0]
+    return vulnerable, ("a2 verloren in %d van %d pogingen; na ongeldige base64: %r; a2: %r (%.2f s%s); "
+                        "auth-verbreking in log: %d" % (len(hits), len(tries), first.strip()[:60],
+                                                         second.strip()[:70], took,
+                                                         ", wachtte op auth-server" if waiting else "", len(disc)))
 
 
 def main():

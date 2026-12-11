@@ -38,12 +38,18 @@ echo "::endgroup::"
 if [ "$missing" -gt 0 ]; then annotate error "Ontbrekende bibliotheken" "$missing binaries hebben ontbrekende afhankelijkheden"; rc=1; fi
 
 echo "::group::Configuratievalidatie en start"
-if ! doveconf -n > "$OUT/doveconf-n.txt" 2> "$OUT/doveconf-errors.txt"; then
+# De testconfiguratie is die van DirectAdmin: niet in log of artifact
+# (licentie). Alleen een vingerafdruk (namen en hashes van waarden).
+DC="$(mktemp -d)"
+if ! doveconf -n > "$DC/doveconf-n.txt" 2> "$OUT/doveconf-errors.txt"; then
   cat "$OUT/doveconf-errors.txt"
   annotate error "Configuratie ($MODE)" "doveconf -n faalt met de DirectAdmin-configuratie: $(cat "$OUT/doveconf-errors.txt")"
   exit 1
 fi
-echo "--- doveconf -n (synthetische testconfiguratie)"; cat "$OUT/doveconf-n.txt"; cat "$OUT/doveconf-errors.txt"
+python3 -I "$ROOT/scripts/lib/conf_digest.py" digest "$DC/doveconf-n.txt" > "$OUT/doveconf-n.vingerafdruk.txt"
+echo "doveconf -n (DirectAdmin-testconfiguratie, inhoud niet getoond): $(head -1 "$OUT/doveconf-n.vingerafdruk.txt")"
+cat "$OUT/doveconf-errors.txt"
+rm -rf "$DC"
 dovecot || { tail -50 /var/log/dovecot.log; annotate error "Start ($MODE)" "dovecot start niet"; exit 1; }
 for _ in $(seq 1 30); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done
 sleep 2

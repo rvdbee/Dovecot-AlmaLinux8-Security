@@ -12,8 +12,11 @@ vervangen.
 >
 > **Niets installeren zonder expliciete toestemming.** Er is geen
 > automatische deployment en deze repository maakt geen verbinding met een
-> productieserver. Installatie gebeurt handmatig, eerst op een testserver,
-> volgens `docs/installatie-concept.md`.
+> productieserver. Er is ook geen DirectAdmin-testserver: de integratie is
+> in tijdelijke CI-VM's getest. Dat is geen volledige vervanging. Wat wel en
+> niet is aangetoond, en de GO/NO-GO-criteria, staan in
+> `docs/productie-gereedheid.md`. Installeren gaat alleen met de scripts in
+> `deploy/` (`deploy/LEESMIJ.md`) en alleen na toestemming van de eigenaar.
 
 ## Waarom
 
@@ -35,7 +38,12 @@ DirectAdmin-compilatieopties.
 
 ## Stand van de verificatie (11 december 2026)
 
+### Fase 1: build, patches en beveiliging
+
 Alle controles zijn groen in [run 48740359647](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48740359647).
+De logs en artifacts van die run zijn op 11 december 2026 gewist, omdat ze
+de DirectAdmin-configuratie bevatten (zie `docs/supply-chain.md`, §6); de
+uitkomst per job is nog zichtbaar.
 
 | Onderdeel | Resultaat |
 |---|---|
@@ -62,15 +70,46 @@ deed:
 | CVE-2025-59028 | Ongeldige SASL-invoer verbreekt de verbinding met het auth-proces | Nette foutmelding; inloggen blijft werken |
 | CVE-2026-27857/42006 | Diep geneste lijsten worden onbegrensd verwerkt | Begrensd: `Too many '('` |
 
-**Installeer niets op DA01** zonder expliciete toestemming van de eigenaar en
-zonder dat de volledige integratie eerst op een testserver met DirectAdmin is
-gevalideerd (zie `docs/installatie-concept.md`).
+De gedragstest voor CVE-2025-59028 liet het lek in de referentiebuild in
+latere runs maar soms zien (3 van 7 runs): een login-proces dat al langer dan
+5 seconden bestaat, maakt na de verbroken verbinding meteen opnieuw verbinding
+met het auth-proces, zodat een daarna verstuurde aanmelding gewoon slaagt.
+Sinds fase 2 stuurt de test die aanmelding mee in dezelfde schrijfactie als de
+ongeldige invoer. Het login-proces verwerkt haar dan nog vóórdat het de
+verbroken verbinding opmerkt, zodat ze in de kwetsbare build volgens de
+Dovecot-broncode altijd verloren gaat. De ongeldige invoer bestaat nu ook
+alleen uit tekens van het base64-alfabet: tekens daarbuiten hield de patch
+voor CVE-2026-33603 in de gepatchte build al in het login-proces tegen,
+waardoor de reparatie in het auth-proces zelf niet werd getest. De gepatchte
+build was in alle runs veilig.
+
+### Fase 2: productiegereedheid zonder testserver
+
+Er is geen DirectAdmin-testserver. In tijdelijke AlmaLinux 8-VM's (KVM,
+systemd) is daarom met de echte scripts en het echte artifact getest, met de
+officiële DirectAdmin-configuratie en echte Exim, Roundcube, PHP en MariaDB.
+Details, grenzen en GO/NO-GO-criteria: `docs/productie-gereedheid.md`.
+
+| Onderdeel | Resultaat |
+|---|---|
+| Preflight, installatie, rollback en foutscenario's (VM) | **23 van 23 geslaagd** (15 echt, 8 gesimuleerd); mailtoegang 1,0 s onderbroken ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)) |
+| Integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB (VM, DirectAdmin-configuratie) | **9 van 9 mailstromen geslaagd** vóór en na installatie, rollback en herinstallatie; tijdens de wissels 0 berichten verloren en de Roundcube-sessie bleef werken ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)) |
+| Belasting en stabiliteit (gepatcht tegen referentie) | **Geslaagd**: doorvoer en CPU binnen 1%, 0 crashes, 0 van 30 herstarts mislukt, valgrind gelijk ([run 48792494665](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48792494665)) |
+| ABI | 0 incompatibele wijzigingen volgens `abidiff`, wel 22 structuren met een andere indeling. Daarom blokkeert de preflight actieve plugins en doveadm-plugins die niet uit het artifact komen |
+| FTS (Xapian/flatcurve) | Onderzocht, niet gebouwd. Gebruikt DA01 FTS, dan weigert de preflight de installatie |
+
+Oordeel: **kandidaat, niet productiegereed verklaard.** Wat alleen op DA01
+kan worden gecontroleerd, staat in §14 van `docs/productie-gereedheid.md`.
+
+**Installeer niets op DA01** zonder expliciete toestemming van de eigenaar.
+Er is geen testserver met DirectAdmin; de vervangende tests in CI en de
+grenzen daarvan staan in `docs/productie-gereedheid.md`.
 
 ## Workflows
 
 | Workflow | Doel |
 |---|---|
-| **Build en test** (`build-test.yml`) | Herkomst van de patches bewijzen; gepatchte build en referentiebuild (zoals nu op de server) compileren met GCC 8.5 in `almalinux:8`; upstream-unittests en Sieve-testsuite; functionele tests met de DirectAdmin-configuratie; CVE-regressietests (referentie vs. gepatcht); installatie- en rollbacktest; installatie-artifact met SBOM, provenance en checksums. |
+| **Build en test** (`build-test.yml`) | Herkomst van de patches bewijzen; gepatchte build en referentiebuild (zoals nu op de server) compileren met GCC 8.5 in `almalinux:8`; upstream-unittests en Sieve-testsuite; functionele tests met de DirectAdmin-configuratie; CVE-regressietests (referentie vs. gepatcht); installatie- en rollbacktest; eenheidstests van de deploy-scripts; geheimen-scan; installatie-artifact; in een AlmaLinux 8-VM (KVM, systemd): installatie, rollback en foutscenario's met de echte scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB; belasting- en stabiliteitstest; ABI-vergelijking (abidiff); oplevering met SBOM, provenance, checksums en (op `main`) attestatie. Handmatig te starten met `hergebruik_run` om alleen de tests opnieuw te draaien met de builds van een eerdere run. |
 | **Broninventarisatie** (`source-inventory.yml`) | Debian-bron, upstream-tarballs en DirectAdmin CustomBuild ophalen en cryptografisch verifiëren; Debian-reeks proefsgewijs toepassen. |
 | **Security-watch** (`security-watch.yml`) | Twee keer per week: nieuwe Debian-revisies, adviezen, upstream-releases, CVE's, wijzigingen bij DirectAdmin en het einde van de Debian-ondersteuning. Maakt GitHub-issues; neemt zelf niets op. |
 
@@ -81,18 +120,23 @@ Het installatie-artifact staat bij een groene run van *Build en test*
 
 ```
 sources/             vastgelegde versies, checksums en vertrouwensankers
-patches/             debian/ (byte-identiek), directadmin/, tests/ (upstream-fixes voor de
+patches/             debian/ (byte-identiek), upstream/, tests/ (upstream-fixes voor de
                      testsuite, geen productcode), series, excluded.txt, SHA256SUMS
 build/               build.env (revisie, image, configure-opties) en pakketlijsten
-directadmin/         DirectAdmin 1.717 CustomBuild-configuratie (alleen voor tests)
+directadmin/         vastgezette DirectAdmin-versie en checksums; de bestanden zelf worden
+                     tijdens build en test uit het officiële pakket gehaald (licentie)
 scripts/             ophalen/verifiëren, patches, build, inventaris, rapportage, watch
-tests/               functionele tests, CVE-regressietests, rollbacktest
+deploy/              preflight-, installatie-, rollback- en bewakingsscripts (Python 3.6, zit in het artifact)
+tests/               functional/ (functioneel, CVE), deploy/ (eenheidstests), vm/ (VM-scenario's en
+                     integratie), load/ (belasting), abi/ (abidiff)
 security/            cves.json (CVE-data), patch-upstream-match.json, watch-baseline.json
 docs/                documentatie (zie hieronder)
 ```
 
 ## Documentatie
 
+- `docs/productie-gereedheid.md`: wat is getest, wat niet, risico's en GO/NO-GO-criteria
+- `deploy/LEESMIJ.md`: preflight, installatie, rollback en bewaking voor de beheerder
 - `docs/cve-matrix.md`, `docs/patches.md`: CVE's en patches (gegenereerd)
 - `docs/resterende-risicos.md`: wat nog openstaat
 - `docs/herkomst-en-verificatie.md`, `docs/supply-chain.md`: bronnen, vertrouwensketen, CI-beveiliging
@@ -113,3 +157,12 @@ docs/                documentatie (zie hieronder)
 - De repository is openbaar (besluit van de eigenaar, 11 december 2026). Er
   staat niets in dat naar DA01 te herleiden is: geen hostnamen, IP-adressen,
   domeinen, wachtwoorden, sleutels of productieconfiguratie.
+
+## Licentie
+
+De eigen scripts, workflows, tests en documentatie in deze repository vallen
+onder de MIT-licentie (`LICENSE`, copyright rvdbee). Dat geldt niet voor werk
+van anderen: Dovecot en Pigeonhole (LGPL-2.1/MIT), de Debian-patches (licentie
+van het upstream-bestand dat ze wijzigen) en DirectAdmin (eigen licentie; de
+DirectAdmin-bestanden staan daarom niet in deze repository, zie
+`directadmin/HERKOMST.md` en `docs/supply-chain.md`).

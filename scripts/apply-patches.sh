@@ -8,12 +8,26 @@
 # - patch --fuzz=0: elke afwijking in context laat de build falen.
 # - Een mislukte patch stopt de build onmiddellijk.
 #
-# Gebruik: apply-patches.sh <repo-root> <bronboom> <logmap>
+# Gebruik: DA_DIR=<map van fetch.sh> apply-patches.sh <repo-root> <bronboom> <logmap>
 set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; TREE="$(cd "$2" && pwd)"; LOGDIR="$3"
 P="$ROOT/patches"
 mkdir -p "$LOGDIR"; LOGDIR="$(cd "$LOGDIR" && pwd)"
 . "$ROOT/scripts/lib/annotate.sh"
+
+# DirectAdmin-patches staan niet in de repository (licentie DirectAdmin); ze
+# komen uit het officiële pakket dat scripts/directadmin/fetch.sh ophaalt en
+# controleert (DA_DIR). Hier wordt een samengevoegde patchmap gemaakt, zodat
+# ook die patches tegen patches/SHA256SUMS worden gecontroleerd.
+PM="$(mktemp -d)"; trap 'rm -rf "$PM"' EXIT
+cp -a "$P/." "$PM/"
+mkdir -p "$PM/directadmin"
+for f in $(sed -n 's#^[0-9a-f]\{64\}  directadmin/##p' "$P/SHA256SUMS"); do
+  [ -n "${DA_DIR:-}" ] && [ -f "$DA_DIR/patches/$f" ] \
+    || { annotate error "DirectAdmin-patch ontbreekt" "$f niet gevonden in DA_DIR/patches (scripts/directadmin/fetch.sh)"; exit 1; }
+  cp "$DA_DIR/patches/$f" "$PM/directadmin/$f"
+done
+P="$PM"
 
 ( cd "$P" && sha256sum --check --strict --quiet SHA256SUMS ) \
   || { annotate error "Patchintegriteit" "SHA-256 van één of meer patches klopt niet met patches/SHA256SUMS"; exit 1; }

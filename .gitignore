@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+# DirectAdmin-bestanden horen niet in de repository (zie directadmin/HERKOMST.md)
+/patches/directadmin/
+/directadmin/custombuild*/
