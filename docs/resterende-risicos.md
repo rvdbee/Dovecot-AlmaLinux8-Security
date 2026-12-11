@@ -1,6 +1,6 @@
 # Resterende beveiligingsrisico's
 
-Stand: 10 december 2026, build `2.4.1-4 (7d8c0e5759+da8-security.1)` met
+Stand: 11 december 2026, build `2.4.1-4 (7d8c0e5759+da8-security.1)` met
 Debian `1:2.4.1+dfsg1-6+deb13u7` (DSA-6526-1). Bij elke nieuwe revisie bijwerken.
 
 Een geslaagde build en geslaagde tests bewijzen niet dat alle kwetsbaarheden
@@ -43,11 +43,12 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 
 ## 3. Grenzen van de tests
 
-- **Stand 10 december 2026:** de CVE-gedragstests tegen de gepatchte build,
-  de afronding van de rollbacktest en het installatie-artifact wachten op
-  een nieuwe CI-run. De laatste run kon niet starten door de facturering
-  van het GitHub-account. Tegen de referentiebuild tonen de tests 7 van de
-  8 kwetsbaarheden aan (zie `README.md`).
+- **Stand 11 december 2026:** alle controles zijn groen in
+  [run 48740359647](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48740359647): de gepatchte build is in alle 8
+  CVE-gedragstests niet kwetsbaar, de referentiebuild in 7 van de 8
+  aantoonbaar wel, en de installatie- en rollbacktest is geslaagd. Dit is
+  een container met de standaardconfiguratie van DirectAdmin, geen volledige
+  DirectAdmin-installatie; zie de punten hieronder.
 - De CVE-regressietests (`tests/functional/cve_tests.py`) bewijzen per CVE
   één aanvalspad, niet alle varianten. Voor de overige CVE's steunt de status
   op de patch (zie de matrix) en de upstream-unittests.

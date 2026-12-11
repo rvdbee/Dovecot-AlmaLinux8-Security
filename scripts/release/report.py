@@ -120,7 +120,10 @@ w("")
 w("| | |")
 w("|---|---|")
 w("| Versie-uitvoer | `%s` |" % read(os.path.join(bp, "dovecot-version.txt")).strip())
-w("| Repository-commit | `%s` |" % os.environ.get("GITHUB_SHA", "lokaal"))
+# Bij een pull request is GITHUB_SHA de merge-commit; noem dan ook de branch-commit.
+pr_head = load_json(os.environ.get("GITHUB_EVENT_PATH", ""), {}).get("pull_request", {}).get("head", {}).get("sha", "")
+w("| Repository-commit | `%s`%s |" % (os.environ.get("GITHUB_SHA", "lokaal"),
+                                     (" (merge-commit van de PR; branch-commit `%s`)" % pr_head) if pr_head else ""))
 if run_url:
     w("| CI-run | %s |" % run_url)
 w("| Buildimage | `%s` |" % be["BUILD_IMAGE"])
@@ -161,8 +164,9 @@ if func_v:
     w("| Dezelfde functionele tests tegen de referentiebuild (ter vergelijking) | %d tests, %d mislukt%s |" % (
         len(func_v), len(func_v_fail),
         (": " + ", ".join(esc(r["test"]) for r in func_v_fail)) if func_v_fail else ""))
-w("| CVE-regressietests gepatcht | %d tests, %d niet *niet kwetsbaar* |" % (
-    len(cve_p), len([r for r in cve_p if r["resultaat"] != "niet kwetsbaar"])))
+cve_p_bad = len([r for r in cve_p if r["resultaat"] != "niet kwetsbaar"])
+w("| CVE-regressietests gepatcht | %d tests, %s |" % (
+    len(cve_p), "alle niet kwetsbaar" if not cve_p_bad else "%d NIET in orde" % cve_p_bad))
 w("| CVE-regressietests referentie | %d van %d aantoonbaar kwetsbaar |" % (
     len([r for r in cve_v if r["resultaat"] == "KWETSBAAR"]), len(cve_v)))
 w("| Installatie- en rollbacktest | %s |" % ("OK" if rb_ok else "MISLUKT of niet uitgevoerd"))
