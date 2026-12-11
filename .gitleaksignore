@@ -13,3 +13,7 @@
 # ondertekeningssleutel van Dovecot. Openbare gegevens, geen geheim.
 544fa690d7eec077959af8023e532c151cd549f6:sources/upstream.env:generic-api-key:18
 544fa690d7eec077959af8023e532c151cd549f6:sources/upstream.env:generic-api-key:19
+
+# tests/deploy/test_engine.py: een lijst met mapnamen; gitleaks ziet de map
+# na ".../dovecot/auth" als waarde bij het woord "auth". Geen geheim.
+3d9f4b3229507be3327cf7d10cea4ca8d1d71d7e:tests/deploy/test_engine.py:generic-api-key:735

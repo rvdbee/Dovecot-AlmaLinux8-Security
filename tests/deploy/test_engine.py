@@ -732,8 +732,8 @@ class EngineCase(unittest.TestCase):
 
     def assert_no_temps(self):
         stray = fl.find_stray_temps(["usr/sbin", "usr/bin", "usr/lib64/dovecot", "usr/lib64/dovecot/sieve",
-                                     "usr/lib64/dovecot/auth", "usr/libexec/dovecot", "usr/share/man/man1",
-                                     "usr/lib/systemd/system"])
+                                     "usr/libexec/dovecot", "usr/share/man/man1", "usr/lib/systemd/system",
+                                     "usr/lib64/dovecot/auth"])
         self.assertEqual(stray, [])
 
     def assert_installed(self):
