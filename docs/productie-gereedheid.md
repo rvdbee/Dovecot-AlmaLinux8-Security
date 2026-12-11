@@ -272,9 +272,11 @@ bibliotheken plus alle 39 plugins uit de referentiebuild.
 
 1. Preflight met `--report` en `--json` (alleen lezen); rapport samen met de
    eigenaar doornemen.
-2. `doveconf -n` van DA01 vergelijken met `reports/tests/doveconf-n.txt` uit
-   het artifact. Elke instelling die niet in de DirectAdmin-standaard staat,
-   is ongetest.
+2. `doveconf -n` van DA01 vergelijken met de geteste configuratie:
+   `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
+   Het toont alleen namen van instellingen die ontbreken, extra zijn of een
+   andere waarde hebben. Elke instelling die niet in de DirectAdmin-standaard
+   staat, is ongetest.
 3. Dry-run.
 4. Installatie met `--test-account` en de standaard observatietijd van
    30 seconden. Mail in een tweede sessie meelezen:

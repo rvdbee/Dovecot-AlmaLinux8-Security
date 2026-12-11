@@ -75,8 +75,11 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   DirectAdmin-configuratie niet aan.
 - De tests gebruiken de standaardconfiguratie van DirectAdmin 1.717 plus de
   opgegeven maatregelen van DA01. De werkelijke configuratie van DA01 kan
-  afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met
-  `reports/tests/doveconf-n.txt` uit het artifact.
+  afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met de
+  vingerafdruk van de geteste configuratie in het artifact:
+  `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
+  Het artifact bevat alleen namen van instellingen en hashes van waarden,
+  niet de DirectAdmin-configuratie zelf (licentie).
 
 ## 4. Afhankelijkheid van Debian
 

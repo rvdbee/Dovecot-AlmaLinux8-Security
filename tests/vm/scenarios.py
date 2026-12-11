@@ -166,9 +166,28 @@ def mail_check():
     return "LMTP-aflevering, IMAP-zoeken en POP3-login OK"
 
 
+LOGFILES = ("/var/log/dovecot.log", "/var/log/dovecot-lmtp-errors.log", "/var/log/dovecot-sieve-errors.log")
+LOG_OFFSETS = {}  # logposities aan het begin van het lopende scenario
+
+
+def log_offsets():
+    res = {}
+    for lf in LOGFILES:
+        try:
+            res[lf] = os.path.getsize(lf)
+        except OSError:
+            res[lf] = 0
+    return res
+
+
 def functional(label, expect_new):
     out = os.path.join(OUT, "functioneel-" + label)
     env = {"EXPECT_REVISION": META["revisie"]} if expect_new else {}
+    # Eerdere scenario's veroorzaken bewust Fatal-meldingen (testhaken); de
+    # logcontrole kijkt daarom alleen naar wat sinds het begin van dit
+    # scenario is gelogd (installatie of rollback inbegrepen).
+    if LOG_OFFSETS:
+        env["DA8_LOG_OFFSETS"] = json.dumps(LOG_OFFSETS)
     rc, txt = sh(["/usr/libexec/platform-python", "-I", os.path.join(REPO, "tests/functional/dovecot_tests.py"), out],
                  env=env, timeout=1800)
     try:
@@ -215,6 +234,8 @@ def run_scenario(sid, title, fn, kind="echt"):
     sc = Scenario(sid, title, kind)
     t0 = time.time()
     output = ""
+    LOG_OFFSETS.clear()
+    LOG_OFFSETS.update(log_offsets())
     try:
         output = fn(sc) or ""
     except Exception as e:  # noqa
@@ -247,10 +268,12 @@ def unchanged(sc, pid=None, what="Dovecot-bestanden ongewijzigd"):
     sc.check(version() == REF_VERSION, "draait de referentiebuild")
 
 
-def restored(sc, label):
+def restored(sc, label, base=None):
+    """base: manifest van vlak vóór de installatie die wordt teruggezet;
+    standaard de uitgangssituatie van de VM."""
     sc.check(active(), "Dovecot actief na %s" % label)
     sc.check(version() == REF_VERSION, "versie terug naar %s" % REF_VERSION)
-    d = diff(S0, dovecot_manifest())
+    d = diff(S0 if base is None else base, dovecot_manifest())
     sc.check(not d, "alle Dovecot-bestanden identiek aan vóór de installatie (inhoud, rechten, eigenaar, "
                     "labels) " + "; ".join(d))
     d = diff(P0, protected_manifest())
@@ -633,7 +656,11 @@ def sc_monitor(sc):
     outs = []
     rc, out = installed_script("monitor-da8-security.sh")
     outs.append(out)
-    sc.check(rc in (0, 1) and "FAIL" not in out, "bewaking na installatie zonder fouten (rc %d)" % rc)
+    # Alleen een [FAIL]-regel is een fout ('0 FAIL' staat ook in de totaalregel).
+    # Een WARNING is hier terecht: custom_versions.txt zet dovecot vast, zoals
+    # op DA01, en een CustomBuild-build zou dan de ongepatchte versie bouwen.
+    sc.check(rc in (0, 1) and not re.search(r'(?m)^\[FAIL', out),
+             "bewaking na installatie zonder fouten (rc %d)" % rc)
     vt = "/usr/local/directadmin/custombuild/versions.txt"
     orig = open(vt, encoding="utf-8").read()
     try:
@@ -711,6 +738,10 @@ def sc_overwrite(sc):
 
 
 def sc_rollback_fails(sc):
+    # Uitgangspunt is de door 'CustomBuild' overschreven toestand: andere
+    # bestanden (en SELinux-labels) dan aan het begin van de VM. Een rollback
+    # hoort precies die toestand terug te zetten.
+    before = dovecot_manifest()
     rc, out = script("install-da8-security.sh", "--artifact", ART, "--sha256", SHA, "--apply", "--yes",
                      "--allow-warnings", "--observe", "5")
     sc.check(rc == 0, "opnieuw geïnstalleerd vanaf de overschreven toestand (rc %d)" % rc)
@@ -727,7 +758,7 @@ def sc_rollback_fails(sc):
     time.sleep(1)
     rc, out3 = installed_script("rollback-da8-security.sh", "--apply", "--yes")
     sc.check(rc == 0, "nieuwe rollback na het verhelpen van de oorzaak geslaagd (rc %d)" % rc)
-    restored(sc, "herstelde rollback")
+    restored(sc, "herstelde rollback", base=before)
     return "\n".join((out, out2, out3))
 
 

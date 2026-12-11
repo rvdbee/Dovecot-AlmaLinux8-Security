@@ -70,7 +70,8 @@ CustomBuild met 2.4.5 spelen hier niet.
   actieve maatregelen (`auth_cache_size = 0`, `auth_mechanisms = plain`,
   `restart_request_count = 1` voor `imap-login`, `client_limit = 1` voor
   `imap`). Vergelijk vóór installatie de uitvoer van `doveconf -n` op de
-  server met `reports/tests/doveconf-n.txt`.
+  server met de vingerafdruk in het artifact:
+  `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
 - `dovecot_storage_version = 2.4.0` (DirectAdmin-standaard) activeert het
   nieuwe indexformaat van de THREAD-fix (CVE-2026-40017). Na een rollback
   bouwt de oude versie dat bestand gewoon opnieuw op (zie `docs/rollback.md`).

@@ -32,7 +32,7 @@ done < /out/vervangen.txt
 ldconfig
 echo "$(wc -l < /out/vervangen.txt) plugins/modules uit de referentiebuild geplaatst ($n verschilden van de gepatchte)."
 dovecot --version | tee /out/dovecot-version.txt
-doveconf -n > /out/doveconf-n.txt 2> /out/doveconf-errors.txt || { cat /out/doveconf-errors.txt; exit 1; }
+doveconf -n > /tmp/doveconf-n.txt 2> /out/doveconf-errors.txt || { cat /out/doveconf-errors.txt; exit 1; }  # DirectAdmin-configuratie: niet in /out
 dovecot
 for _ in $(seq 1 30); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done
 sleep 2

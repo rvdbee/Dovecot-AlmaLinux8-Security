@@ -39,6 +39,9 @@ DirectAdmin-compilatieopties.
 ## Stand van de verificatie (11 december 2026)
 
 Alle controles zijn groen in [run 48740359647](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48740359647).
+De logs en artifacts van die run zijn op 11 december 2026 gewist, omdat ze
+de DirectAdmin-configuratie bevatten (zie `docs/supply-chain.md`, §6); de
+uitkomst per job is nog zichtbaar.
 
 | Onderdeel | Resultaat |
 |---|---|

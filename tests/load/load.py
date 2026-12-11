@@ -96,16 +96,31 @@ def save(out, name, data):
 # Dovecot starten/stoppen (container zonder systemd; tini ruimt processen op)
 
 def dovecot_pids():
+    """Alle Dovecot-processen, ook die van andere gebruikers (imap, auth,
+    anvil, stats). /proc/<pid>/exe is zonder CAP_SYS_PTRACE alleen leesbaar
+    voor eigen processen; cmdline is voor iedereen leesbaar. Dovecot zet
+    argv[0] van zijn kindprocessen op 'dovecot/<dienst>'."""
     res = []
     for d in os.listdir("/proc"):
         if d.isdigit():
             try:
-                exe = os.readlink("/proc/%s/exe" % d)
-            except OSError:
+                with open("/proc/%s/cmdline" % d, "rb") as f:
+                    arg0 = f.read().split(b"\0", 1)[0].decode("utf-8", "replace")
+            except (IOError, OSError):
                 continue
-            if exe.startswith(("/usr/libexec/dovecot/", "/usr/lib/dovecot/")) or exe == "/usr/sbin/dovecot":
+            if arg0.startswith(("dovecot/", "/usr/libexec/dovecot/", "/usr/lib/dovecot/")) \
+                    or arg0 in ("dovecot", "/usr/sbin/dovecot"):
                 res.append(int(d))
     return res
+
+
+def fd_count(pid):
+    """Aantal open bestanden; None als dat zonder ptrace-recht niet leesbaar is
+    (processen van een andere gebruiker)."""
+    try:
+        return len(os.listdir("/proc/%d/fd" % pid))
+    except (IOError, OSError):
+        return None
 
 
 def master_pid():
@@ -617,9 +632,9 @@ def sample():
     for pid in dovecot_pids():
         try:
             comm, c, cc, rss = proc_info(pid)
-            fds = len(os.listdir("/proc/%d/fd" % pid)) if comm in LONG_LIVED else None
         except (IOError, OSError, ValueError):
             continue
+        fds = fd_count(pid) if comm in LONG_LIVED else None
         n += 1
         total_rss += rss
         cpu += c + (cc if pid == mp else 0)
@@ -771,7 +786,7 @@ def long_lived_rss():
         except (IOError, OSError, ValueError):
             continue
         if comm in LONG_LIVED:
-            res[str(pid)] = [comm, rss, len(os.listdir("/proc/%d/fd" % pid))]
+            res[str(pid)] = [comm, rss, fd_count(pid)]
     return res
 
 
@@ -797,7 +812,8 @@ def cmd_soak(label, total, out):
         if pid in base:
             g = growth.setdefault(comm, {"rss_kb": 0, "fds": 0})
             g["rss_kb"] = max(g["rss_kb"], rss - base[pid][1])
-            g["fds"] = max(g["fds"], fds - base[pid][2])
+            if fds is not None and base[pid][2] is not None:
+                g["fds"] = max(g["fds"], fds - base[pid][2])
     restarted = sorted(set(c for p, (c, r, f) in base.items() if p not in end))
     res = {"label": label, "sessies": n, "duur_s": round(time.time() - t0, 1),
            "bewerkingen": ops_table(lat, err, samples, el), "groei": growth,

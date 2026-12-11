@@ -123,18 +123,15 @@ grep -qE '^EXIM_PERL=' Local/Makefile || { echo "EXIM_PERL=perl.o" >> Local/Make
 # De Perl-linkopties van AlmaLinux 8 (ExtUtils::Embed ldopts met
 # redhat-hardened-ld) linken exim als PIE; dan moeten alle objecten
 # positie-onafhankelijk zijn.
-if perl -MExtUtils::Embed -e ldopts 2>/dev/null | grep -q 'redhat-hardened-ld'; then
-  if grep -qE '^CFLAGS[[:space:]]*=' Local/Makefile; then
-    if ! grep -E '^CFLAGS[[:space:]]*=' Local/Makefile | grep -qE -- '-f(PIC|PIE)'; then
-      sed -i -E 's/^(CFLAGS[[:space:]]*=.*)$/\1 -fPIE/' Local/Makefile
-      dev "CFLAGS aangevuld met -fPIE (de Perl-linkopties van AlmaLinux 8 maken van exim een PIE)"
-    fi
-  else
-    base="$(grep -hE '^CFLAGS[[:space:]]*=' OS/Makefile-Linux OS/Makefile-Default 2>/dev/null | head -1)"
-    echo "${base:-CFLAGS=-O} -fPIE" >> Local/Makefile
-    dev "CFLAGS met -fPIE toegevoegd (de Perl-linkopties van AlmaLinux 8 maken van exim een PIE)"
-  fi
-fi
+ldo="$(perl -MExtUtils::Embed -e ldopts 2>/dev/null || true)"
+case "$ldo" in *redhat-hardened-ld*)
+  # OS/Makefile-Linux zet 'CFLAGS ?= ...'; Local/Makefile komt later in de
+  # samengestelde makefile, dus '+=' vult de geldende waarde aan.
+  if ! grep -E '^CFLAGS[[:space:]]*[+?:]?=' Local/Makefile | grep -qE -- '-f(PIC|PIE)'; then
+    echo "CFLAGS += -fPIE" >> Local/Makefile
+    dev "CFLAGS aangevuld met -fPIE (de Perl-linkopties van AlmaLinux 8 maken van exim een PIE)"
+  fi;;
+esac
 if ! make -j"$(nproc)" > "$O/exim-build.log" 2>&1; then
   tail -60 "$O/exim-build.log"; echo "::error::Exim-build mislukt"; exit 1
 fi

@@ -148,15 +148,27 @@ te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
   de logs; de broninventarisatie deelt alleen versieregels en checksums. De
   VM-integratietest gebruikt de Exim-configuratie en de Exim-`Makefile` uit
   hetzelfde pakket binnen de tijdelijke VM en logt alleen bestandsnamen,
-  checksums en de afwijkingen die de test bewust maakt;
+  checksums en de afwijkingen die de test bewust maakt. Ook `doveconf -n` met
+  de DirectAdmin-configuratie komt niet in logs of artifacts: alleen een
+  vingerafdruk met de namen van de instellingen en een hash per waarde
+  (`scripts/lib/conf_digest.py`), waarmee een beheerder de eigen server kan
+  vergelijken met de geteste configuratie;
 - bevat het binaire installatie-artifact wel het effect van
   `dovecot-log-pid.patch` (één regel: `LOG_PID` bij syslog), net als elke
   build die CustomBuild zelf maakt. Het CustomBuild-bronpakket in het
   artifact bevat die patch niet (CustomBuild past hem zelf toe);
+- zijn op 11 december 2026, op verzoek van de eigenaar, alle CI-logs en
+  -artifacts gewist waarin DirectAdmin-bestanden of een volledige weergave
+  van de DirectAdmin-configuratie stonden: de broninventarisaties van vóór
+  de verwijdering, de onderzoeksrun, en van de builds de functionele tests
+  (`doveconf -n` in het log), de testrapporten, de rollbacktests, de
+  ABI-controle en de opleverpakketten. De runs zelf en hun uitkomst per job
+  zijn nog zichtbaar. Een nieuwe scan van alle overgebleven logs, ook van de
+  base64-gecodeerde rapportbundels, vond daarna geen DirectAdmin-bestanden
+  of configuratieweergaven meer;
 - staan de eerdere kopieën nog in de Git-geschiedenis van vóór 11 december
-  2026 (commits tot en met `c7e081a`). Opschonen daarvan vraagt het
-  herschrijven van de geschiedenis van `main`; dat is een beslissing van de
-  eigenaar.
+  2026 (commits tot en met `c7e081a`). De eigenaar heeft ervoor gekozen die
+  geschiedenis niet te herschrijven.
 
 Dit is een feitelijke inventarisatie, geen juridisch advies. Wie zekerheid
 wil over het gebruik van DirectAdmin-bestanden in een openbare repository,

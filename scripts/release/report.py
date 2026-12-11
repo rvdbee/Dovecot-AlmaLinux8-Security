@@ -103,7 +103,10 @@ rb_patched = read(os.path.join(rb, "version-patched.txt")).strip()
 rb_after = read(os.path.join(rb, "version-after.txt")).strip()
 rb_errors = read(os.path.join(rb, "errors.txt")).strip()
 rb_ok = bool(rb_before) and rb_before == rb_after and "da8-security" in rb_patched and not rb_errors
-rb_diff_install = read(os.path.join(rb, "doveconf-diff-install.txt")).strip()
+rb_conf = read(os.path.join(rb, "doveconf-vergelijking.txt"))
+# Alleen namen van instellingen, nooit waarden (DirectAdmin-configuratie).
+rb_conf_install = rb_conf.split("referentie -> na rollback:")[0]
+rb_conf_same = "gelijk:" in rb_conf_install and "VERSCHIL" not in rb_conf_install
 
 extra = []
 for d in extra_dirs:
@@ -226,7 +229,9 @@ w("| Voor (referentie) | `%s` |" % rb_before)
 w("| Na installatie | `%s` |" % rb_patched)
 w("| Na rollback | `%s` |" % rb_after)
 w("")
-w("Verschil in `doveconf -n` na installatie: %s." % ("geen" if not rb_diff_install else "zie `rollback/doveconf-diff-install.txt`"))
+w("Verschil in `doveconf -n` na installatie: %s." % (
+    "geen" if rb_conf_same else ("onbekend (geen vergelijking)" if not rb_conf_install.strip()
+                                 else "zie `rollback/doveconf-vergelijking.txt` (alleen namen van instellingen)")))
 w("Panic/Fatal in logs: %s." % ("geen" if not rb_errors else "JA, zie `rollback/errors.txt`"))
 w("")
 for e in extra:

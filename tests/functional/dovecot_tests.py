@@ -621,14 +621,25 @@ def _try_login():
 
 @test("Geen panics/fatale fouten in logs", "stabiliteit")
 def t_logs_clean():
+    # DA8_LOG_OFFSETS (JSON {bestand: byte}): alleen wat daarna is gelogd
+    # (VM-scenario's waarin eerder bewust fouten zijn opgewekt).
+    try:
+        offsets = json.loads(os.environ.get("DA8_LOG_OFFSETS") or "{}")
+    except ValueError:
+        offsets = {}
     bad = []
     for lf in ("/var/log/dovecot.log", "/var/log/dovecot-lmtp-errors.log", "/var/log/dovecot-sieve-errors.log"):
         if os.path.exists(lf):
-            for line in open(lf, encoding="utf-8", errors="replace"):
-                if re.search(r"Panic|Fatal|segfault|killed with signal", line):
-                    bad.append(line.strip())
+            with open(lf, "rb") as f:
+                off = int(offsets.get(lf, 0))
+                if 0 < off <= os.path.getsize(lf):
+                    f.seek(off)
+                for raw in f:
+                    line = raw.decode("utf-8", "replace")
+                    if re.search(r"Panic|Fatal|segfault|killed with signal", line):
+                        bad.append(line.strip())
     assert not bad, "\n".join(bad[:20])
-    return "geen Panic/Fatal"
+    return "geen Panic/Fatal" + (" (sinds het begin van het scenario)" if offsets else "")
 
 
 def main():

@@ -32,7 +32,10 @@ dt.t_managesieve()
 PY
 "${CHK[@]}" seed v1
 dovecot --version | tee "$OUT/version-before.txt"
-doveconf -n > "$OUT/doveconf-before.txt"
+# doveconf -n van de DirectAdmin-testconfiguratie blijft buiten $OUT
+# (licentie); alleen de vergelijking en vingerafdrukken gaan mee.
+DC="$(mktemp -d)"
+doveconf -n > "$DC/before.txt"
 
 echo "== Fase 2: back-up en installatie gepatchte build (zoals docs/installatie-concept.md)"
 B="$OUT/backup"; mkdir -p "$B"
@@ -46,8 +49,10 @@ stop
 # zoals /usr blijft ongemoeid.
 tar -xzf "$PAT" -C / --strip-components=1 --no-overwrite-dir stage
 ldconfig
-doveconf -n > "$OUT/doveconf-patched.txt"
-diff -u "$OUT/doveconf-before.txt" "$OUT/doveconf-patched.txt" > "$OUT/doveconf-diff-install.txt" || true
+doveconf -n > "$DC/patched.txt"
+{ echo "referentie -> gepatcht:"
+  python3 -I "$ROOT/scripts/lib/conf_digest.py" compare "$DC/before.txt" "$DC/patched.txt" || true
+} > "$OUT/doveconf-vergelijking.txt"
 start
 dovecot --version | tee "$OUT/version-patched.txt"
 grep -q 'da8-security' "$OUT/version-patched.txt"
@@ -61,8 +66,12 @@ tar -xzpf "$B/dovecot-files.tar.gz" -C /
 ldconfig
 dovecot --version | tee "$OUT/version-after.txt"
 cmp -s "$OUT/version-before.txt" "$OUT/version-after.txt" || { annotate error "Rollback" "versie na rollback wijkt af"; exit 1; }
-doveconf -n > "$OUT/doveconf-after.txt"
-diff -u "$OUT/doveconf-before.txt" "$OUT/doveconf-after.txt" || { annotate error "Rollback" "doveconf -n wijkt af na rollback"; exit 1; }
+doveconf -n > "$DC/after.txt"
+{ echo "referentie -> na rollback:"
+  python3 -I "$ROOT/scripts/lib/conf_digest.py" compare "$DC/before.txt" "$DC/after.txt"
+} >> "$OUT/doveconf-vergelijking.txt" || { cat "$OUT/doveconf-vergelijking.txt"; annotate error "Rollback" "doveconf -n wijkt af na rollback"; exit 1; }
+cat "$OUT/doveconf-vergelijking.txt"
+rm -rf "$DC"
 start
 "${CHK[@]}" verify v1,v2
 "${CHK[@]}" seed v3

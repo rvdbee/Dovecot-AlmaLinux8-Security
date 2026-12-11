@@ -45,6 +45,7 @@ python3 -I "$ROOT/scripts/release/report.py" "$ROOT" "$BP" "$TP" "$TV" "$RB" "$P
   || { annotate error "Artifact" "niet alle controles zijn geslaagd; geen artifact"; exit 1; }
 cp "$ROOT/docs/cve-matrix.md" "$ROOT/docs/patches.md" "$ROOT/security/cves.json" "$R/"
 cp "$ROOT/patches/series" "$R/patches-series.txt"
+mkdir -p "$R/tools" && cp "$ROOT/scripts/lib/conf_digest.py" "$R/tools/"
 cp "$ROOT/patches/excluded.txt" "$R/patches-uitgesloten.txt"
 for f in toolchain.txt build-packages.tsv configure-summary-core.txt revision.diff dovecot-version.txt test-patches.txt \
          flaky-tests.txt known-upstream-failures.txt \
@@ -56,11 +57,11 @@ for f in check-core.log check-pigeonhole.log test-pigeonhole-plugins.log; do
   [ -f "$BP/logs/$f" ] && xz -9e -T1 -c "$BP/logs/$f" > "$R/build/$f.xz"
 done
 for f in functional-results.md functional-results.json cve-results-patched.json runtime-ldd.txt \
-         runtime-libs.txt runtime-packages.txt doveconf-n.txt build-options.txt listening.txt; do
+         runtime-libs.txt runtime-packages.txt doveconf-n.vingerafdruk.txt build-options.txt listening.txt; do
   [ -f "$TP/$f" ] && cp "$TP/$f" "$R/tests/"
 done
 [ -f "$TV/cve-results-vanilla.json" ] && cp "$TV/cve-results-vanilla.json" "$R/tests/"
-for f in version-before.txt version-patched.txt version-after.txt doveconf-diff-install.txt errors.txt index-warnings.txt; do
+for f in version-before.txt version-patched.txt version-after.txt doveconf-vergelijking.txt errors.txt index-warnings.txt; do
   [ -f "$RB/$f" ] && cp "$RB/$f" "$R/rollback/"
 done
 for f in verification.md patches.md patch-provenance.txt; do
