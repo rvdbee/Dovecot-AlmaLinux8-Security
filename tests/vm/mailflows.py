@@ -148,7 +148,7 @@ def flow(fid, title):
                 detail = fn() or ""
                 st = "PASS"
             except Exception as e:  # noqa
-                detail = "%s: %s\n%s" % (type(e).__name__, e, exim_log())
+                detail = "%s: %s\n%s" % (type(e).__name__, e, exim_log(15))
                 st = "FAIL"
             RESULTS.append({"id": fid, "titel": title, "status": st, "detail": str(detail)[:4000],
                             "duur_s": round(time.time() - t0, 1)})
@@ -407,6 +407,26 @@ def f_restart():
     return "dovecot en exim herstart; aflevering werkt"
 
 
+def lmtp_ready(timeout=60):
+    """Wacht tot Dovecot op de LMTP-socket antwoordt. Het socketbestand blijft
+    na een stop staan, en de DirectAdmin-unit (Type=simple) meldt 'gestart'
+    voordat Dovecot luistert; alleen het bestaan controleren is dus te vroeg."""
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            s = socket.socket(socket.AF_UNIX)
+            s.settimeout(5)
+            s.connect("/var/run/dovecot/lmtp")
+            banner = s.recv(200)
+            s.close()
+            if banner.startswith(b"220"):
+                return True
+        except (IOError, OSError):
+            pass
+        time.sleep(0.5)
+    return False
+
+
 @flow("wachtrij", "Dovecot tijdelijk uit: Exim houdt het bericht vast en levert na herstel af")
 def f_queue():
     sh(["systemctl", "stop", "dovecot"])
@@ -418,14 +438,20 @@ def f_queue():
         assert ids, "bericht niet in de Exim-wachtrij"
     finally:
         rc, out = sh(["systemctl", "start", "dovecot"])
-    for _ in range(40):
-        if os.path.exists("/var/run/dovecot/lmtp"):
+    assert lmtp_ready(), "LMTP na de start van Dovecot niet bereikbaar"
+    # Exim zou het bericht volgens de retry-regels later opnieuw proberen;
+    # de test dwingt wachtrijrondes af (-qff) tot het is afgeleverd.
+    rounds = 0
+    for rounds in range(1, 5):
+        sh(["/usr/sbin/exim", "-qff"], timeout=180)
+        if find("bob", subj, timeout=15):
             break
-        time.sleep(0.5)
-    sh(["/usr/sbin/exim", "-qff"], timeout=180)
-    assert find("bob", subj, timeout=60), "na herstel niet afgeleverd"
+    else:
+        rc, ml = sh(["/usr/sbin/exim", "-Mvl", ids[0]])
+        raise AssertionError("na herstel en %d wachtrijrondes niet afgeleverd; berichtlog:\n%s"
+                             % (rounds, redact(ml)[-1200:]))
     assert not queue_ids(subj), "bericht staat nog in de wachtrij"
-    return "uitgesteld tijdens de storing (%s), na herstel en wachtrijronde afgeleverd" % ids[0]
+    return "uitgesteld tijdens de storing (%s), na herstel afgeleverd na %d wachtrijronde(s)" % (ids[0], rounds)
 
 
 def run(label, out):

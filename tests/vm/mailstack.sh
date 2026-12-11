@@ -347,10 +347,17 @@ cat >> "$C" <<EOF
 \$config['log_driver'] = 'file';
 \$config['log_dir'] = '/var/log/roundcube/';
 \$config['log_logins'] = true;
+\$config['email_dns_check'] = false;
 \$config['temp_dir'] = '/var/www/tmp/roundcube/';
 \$config['enable_installer'] = false;
 EOF
 dev "Roundcube-configuratie: DirectAdmin-config.inc.php plus testwaarden (database, des_key, managesieve, geen certificaatcontrole voor de test-CA, loginlog)"
+# De testdomeinen (example.test) hebben geen DNS; met email_dns_check weigert
+# Roundcube elk adres daarin als ongeldig. Alleen of de instelling aan staat
+# wordt gelogd.
+if grep -Eq "^[[:space:]]*\\\$config\[['\"]email_dns_check['\"]\][[:space:]]*=[[:space:]]*(true|1)" "$DA/roundcube/config.inc.php"; then
+  dev "Roundcube: DNS-controle van e-mailadressen (email_dns_check, aan in de DirectAdmin-configuratie) uit, want de testdomeinen hebben geen DNS"
+fi
 mkdir -p /var/log/roundcube /var/www/tmp/roundcube
 chown -R apache:apache /var/log/roundcube /var/www/tmp/roundcube /var/www/html/roundcube/temp /var/www/html/roundcube/logs
 for p in password archive zipdownload managesieve; do
