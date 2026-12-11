@@ -224,8 +224,14 @@ class Prober(object):
 
 def switch(sid, title, cmd, expect_version):
     """Installatie of rollback uitvoeren onder doorlopende belasting."""
+    # Lukt de Roundcube-login niet, dan toch installeren/terugdraaien onder
+    # belasting; de stap faalt dan alleen op de Roundcube-sessie.
     rc_sess = mf.Roundcube()
-    rc_sess.login("alice")
+    try:
+        rc_sess.login("alice")
+        rc_err = None
+    except Exception as e:  # noqa
+        rc_sess, rc_err = None, str(e)[:400]
     tag = "%s-%d" % (sid, int(time.time()))
     t0 = time.time()
     with Prober(tag) as pr:
@@ -236,12 +242,15 @@ def switch(sid, title, cmd, expect_version):
     worst, fails, total = pr.outage()
     accepted, missing, refused = pr.delivered()
     m = re.search(r'onderbreking van de mailtoegang: ([0-9.]+) s', out)
-    try:
-        text, _ = rc_sess.req({"_task": "mail", "_action": "list", "_mbox": "INBOX", "_remote": "1",
-                               "_page": "1"}, ajax=True)
-        sess_ok = "session_error" not in text and ("set_rowcount" in text or "add_message_row" in text)
-    except Exception as e:  # noqa
-        sess_ok, text = False, str(e)
+    if rc_sess is None:
+        sess_ok, text = False, "Roundcube-login vóór de wissel mislukt: %s" % rc_err
+    else:
+        try:
+            text, _ = rc_sess.req({"_task": "mail", "_action": "list", "_mbox": "INBOX", "_remote": "1",
+                                   "_page": "1"}, ajax=True)
+            sess_ok = "session_error" not in text and ("set_rowcount" in text or "add_message_row" in text)
+        except Exception as e:  # noqa
+            sess_ok, text = False, str(e)
     detail = {
         "exitcode": rc, "duur_s": round(dur, 1), "versie": v,
         "onderbreking_volgens_script_s": float(m.group(1)) if m else None,

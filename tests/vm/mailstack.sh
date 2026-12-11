@@ -359,9 +359,37 @@ for p in password archive zipdownload managesieve; do
   fi
 done
 php -l "$C" > /dev/null
+# Webroot: klassiek staat index.php in de hoofdmap; sinds de public_html-
+# indeling is public_html/ de map die de webserver hoort te tonen. Apache
+# toont anders een maplijst (HTTP 200 zonder Roundcube).
+echo "Roundcube-hoofdmap: $(ls -1A /var/www/html/roundcube | tr '\n' ' ')"
+RCWEB=/var/www/html/roundcube
+if [ -f /var/www/html/roundcube/public_html/index.php ]; then
+  RCWEB=/var/www/html/roundcube/public_html
+  dev "Roundcube via public_html/ als webroot (Apache-alias /roundcube; DirectAdmin legt zijn eigen webserverconfiguratie aan)"
+elif [ ! -f /var/www/html/roundcube/index.php ]; then
+  echo "::error::geen index.php in Roundcube"; exit 1
+fi
+cat > /etc/httpd/conf.d/roundcube-test.conf <<EOF
+Alias /roundcube $RCWEB
+<Directory $RCWEB>
+    Options -Indexes +FollowSymLinks
+    AllowOverride All
+    Require all granted
+    DirectoryIndex index.php
+</Directory>
+EOF
 systemctl enable --now httpd > /dev/null
 sleep 1
-curl -fsS -o /dev/null -w 'Roundcube HTTP %{http_code}\n' http://127.0.0.1/roundcube/
+curl -fsS -o "$W/rc-login.html" -w 'Roundcube HTTP %{http_code}\n' http://127.0.0.1/roundcube/
+# Niet fataal: de Exim- en Dovecot-stromen moeten ook dan getest worden;
+# de Roundcube-stromen falen in dat geval met een diagnose.
+if grep -q 'rcmloginuser' "$W/rc-login.html"; then
+  echo "Roundcube-loginpagina bereikbaar"
+else
+  echo "::error::http://127.0.0.1/roundcube/ toont geen Roundcube-loginpagina"
+  sed -n 's/.*<title>\([^<]*\)<.*/titel: \1/p' "$W/rc-login.html" | head -1
+fi
 grep -o "RCMAIL_VERSION', '[^']*'" /var/www/html/roundcube/program/include/iniset.php
 echo "::endgroup::"
 

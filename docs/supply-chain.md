@@ -148,7 +148,10 @@ te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
   de logs; de broninventarisatie deelt alleen versieregels en checksums. De
   VM-integratietest gebruikt de Exim-configuratie en de Exim-`Makefile` uit
   hetzelfde pakket binnen de tijdelijke VM en logt alleen bestandsnamen,
-  checksums en de afwijkingen die de test bewust maakt. Ook `doveconf -n` met
+  checksums, de afwijkingen die de test bewust maakt en de Exim-logs van de
+  testberichten. Exim haalt in foutmeldingen soms een expansie uit
+  `exim.conf` aan; zo'n aanhaling wordt vóór het loggen vervangen door
+  `<expansie uit exim.conf weggelaten>`. Ook `doveconf -n` met
   de DirectAdmin-configuratie komt niet in logs of artifacts: alleen een
   vingerafdruk met de namen van de instellingen en een hash per waarde
   (`scripts/lib/conf_digest.py`), waarmee een beheerder de eigen server kan
@@ -162,8 +165,10 @@ te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
   van de DirectAdmin-configuratie stonden: de broninventarisaties van vóór
   de verwijdering, de onderzoeksrun, en van de builds de functionele tests
   (`doveconf -n` in het log), de testrapporten, de rollbacktests, de
-  ABI-controle en de opleverpakketten. De runs zelf en hun uitkomst per job
-  zijn nog zichtbaar. Een nieuwe scan van alle overgebleven logs, ook van de
+  ABI-controle en de opleverpakketten. Later die dag ook het log en het
+  artifact van één VM-integratierun waarin een Exim-foutmelding een
+  expansie uit `exim.conf` aanhaalde (vóór de redactie hierboven). De runs
+  zelf en hun uitkomst per job zijn nog zichtbaar. Een nieuwe scan van alle overgebleven logs, ook van de
   base64-gecodeerde rapportbundels, vond daarna geen DirectAdmin-bestanden
   of configuratieweergaven meer;
 - staan de eerdere kopieën nog in de Git-geschiedenis van vóór 11 december

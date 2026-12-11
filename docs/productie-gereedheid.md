@@ -91,7 +91,13 @@ Afwijkingen van een echte DirectAdmin-server worden per run vastgelegd in
 - Exim zonder SPF (libspf2 zit niet in de officiële AlmaLinux 8-repo's) en
   met `-fPIE` (de Perl-linkopties van AlmaLinux 8 maken een PIE);
 - de DirectAdmin-Exim-patch voor 4.99 past niet op 4.100.3;
-- een door de test aangemaakt `exim.variables.conf`.
+- een door de test aangemaakt `exim.variables.conf` (poorten,
+  berichtgrootte, TLS-paden en de benoemde lijsten die `exim.conf` gebruikt
+  maar CustomBuild aanmaakt, zoals `relay_hosts`: in de test alleen
+  localhost);
+- wat DirectAdmin zelf aanlegt: systeemaccounts waar `exim.conf` naar
+  verwijst (zoals `majordomo`), lege bestanden per domein onder
+  `/etc/virtual/<domein>/` en de koppeling `/usr/sbin/exim`.
 
 ## 5. Installatie en rollback: wat in de VM is aangetoond
 
@@ -152,22 +158,35 @@ mislukte herstarts, meer valgrind-fouten of geheugengroei boven 2 MB per
 boven de marges. Gedeelde runners geven meetruis; een WARNING is een reden om
 te herhalen, geen bewijs van een regressie.
 
-Uitkomst (twee rondes per build, afwisselend): **geslaagd**.
+Uitkomst ([run 48792494665](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48792494665),
+twee rondes per build, afwisselend): **geslaagd**.
 
 | Meting | Referentie | Gepatcht |
 |---|---|---|
-| Bewerkingen per seconde | 791,5 | 783,5 (−1%) |
-| CPU-tijd per bewerking | 3,217 ms | 3,254 ms (+1%) |
+| Bewerkingen per seconde | 1.207,0 | 1.194,0 (−1%) |
+| CPU-tijd per bewerking | 2,636 ms | 2,670 ms (+1%) |
+| Piekgeheugen van alle Dovecot-processen samen | 1.127 MB (max. 125 processen) | 1.186 MB (max. 131 processen) |
+| Geheugengroei van lang-levende processen per 1.000 sessies | auth 21 KB, stats 18 KB, anvil 9 KB, master 2 KB | auth 21 KB, stats 16 KB, anvil 10 KB, master 1 KB |
 | Fouten bij clients | 0 | 0 |
 | Crashes, `Panic`, `Fatal` | 0 | 0 |
 | Mislukte reloads/herstarts (30) | 0 | 0 |
-| valgrind: fouten en *definitely lost* | gelijk (alleen pop3: 1 fout, 1.024 bytes, in beide builds) | gelijk |
+| valgrind: fouten en *definitely lost* | alleen pop3: 1 fout, 1.024 bytes | gelijk |
 
-Geen bewerking was meer dan 50% trager (p95). De geheugenmeting telde in
-die run alleen de processen van root (master, log, config): de processen
-van andere gebruikers (imap, auth, anvil, stats) waren zonder
-ptrace-rechten niet te zien. Dat is gerepareerd; de nieuwe meting staat in
-het rapport `belasting/` van de laatste run.
+Geen bewerking was meer dan 50% trager (p95). Het piekgeheugen lag 5%
+hoger, bij 5% meer processen op het meetmoment; dat valt binnen de marge van
+de test.
+
+Stoppen: na `doveadm stop` is de master binnen ruim 6 s weg. Kindprocessen
+met actieve clients (imap, imap-login, en de log-, anvil- en stats-processen
+die op hen wachten) mogen volgens het ontwerp van Dovecot daarna nog tot
+30 s afronden; dat deden ze in beide builds. Met SIGTERM aan alle processen,
+wat `systemctl stop` met de DirectAdmin-unit doet (`KillMode=control-group`),
+was alles binnen 6 s gestopt. Een herstart werkte in alle gevallen direct.
+
+Eerdere runs telden bij geheugen en herstarts alleen de processen van root
+(master, log, config); de processen van andere gebruikers waren zonder
+ptrace-rechten niet te zien. Sinds deze run worden alle Dovecot-processen
+gemeten.
 
 Grenzen: dit zijn synthetische patronen van enkele minuten. Echte
 klantpatronen, uren- of dagenlange werking en het geheugengebruik op DA01

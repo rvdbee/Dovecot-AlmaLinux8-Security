@@ -201,7 +201,9 @@ class Roundcube(object):
                     "cookies": sorted(set(c.name for c in self.jar)),
                     "loginformulier": "rcmloginuser" in text,
                     "js": sorted(set(re.findall(r'rcmail\.([a-z_]+)\(', text)))[:25],
-                    "task_in_env": re.findall(r'"task":"([a-z]+)"', text)[:3]}
+                    "task_in_env": re.findall(r'"task":"([a-z]+)"', text)[:3],
+                    "titel": (re.findall(r'<title>([^<]{0,80})', text) or [""])[0],
+                    "tekst": re.sub(r'\s+', ' ', re.sub(r'<[^>]*>', ' ', text)).strip()[:160]}
             raise AssertionError("Roundcube-login mislukt (eindigde op %s); melding: %s; diagnose: %s\n%s" % (
                 final, msg[:2], json.dumps(diag, sort_keys=True), roundcube_errors()))
         return final
@@ -329,11 +331,20 @@ def f_forward():
     subj = "FORWARDER %s" % TAG
     smtp_send("doorstuur@example.test", subj)
     assert find("bob", subj), "forwarder doorstuur@ -> bob werkt niet"
+    # Het redirect-filter zet normaal de Roundcube-stroom; lukte die niet,
+    # dan hier via doveadm, zodat Dovecot -> Exim los daarvan getest wordt.
+    how = "filter via Roundcube"
+    rcode, out = sh(["doveadm", "sieve", "list", "-u", "alice@example.test"])
+    if "roundcube ACTIVE" not in out:
+        p = subprocess.run(["doveadm", "sieve", "put", "-a", "-u", "alice@example.test", "roundcube"],
+                           input=SIEVE.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert p.returncode == 0, "doveadm sieve put mislukt: %s" % p.stdout.decode("utf-8", "replace")[-300:]
+        how = "filter via doveadm (Roundcube-stroom niet geslaagd)"
     subj2 = "REDIRECT-TEST %s" % TAG
     smtp_send("alice@example.test", subj2)
     assert find("alice", subj2), "origineel niet bij alice"
-    assert find("bob", subj2), "Sieve-redirect naar bob werkt niet"
-    return "forwarder en Sieve-redirect (:copy) afgeleverd"
+    assert find("bob", subj2), "Sieve-redirect naar bob werkt niet (%s)" % how
+    return "forwarder en Sieve-redirect (:copy) afgeleverd; %s" % how
 
 
 def exim_mainlog():
