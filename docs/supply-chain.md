@@ -23,7 +23,7 @@ Alleen voor de tests in de tijdelijke VM's (komen niet in het artifact):
 | Roundcube 1.7.7 (complete-tarball) | OpenPGP-handtekening "Roundcube Developers" (sleutel-ID vastgezet) en vastgezette SHA-256 |
 | PHP, MariaDB, httpd en overige RPM's in de VM | Officiële AlmaLinux 8-repositories met `gpgcheck=1` (gecontroleerd vóór de installatie) |
 | Container-images voor de belastingtest en de ABI-controle | Hetzelfde vastgezette `almalinux`-digest als de build |
-| QEMU, libabigail (`abidiff`) en GnuPG op de runner | Ubuntu-archief via `apt` (ondertekende archiefmetadata) |
+| QEMU, libabigail (`abidiff`) en GnuPG op de runner | Ubuntu-archief via `apt` (ondertekende archiefmetadata); bronnen van derden op de runner-image worden niet gebruikt (`scripts/lib/apt.sh`) |
 
 ## 2. Bouwomgeving
 

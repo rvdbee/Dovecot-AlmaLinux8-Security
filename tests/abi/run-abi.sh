@@ -8,12 +8,13 @@ set -euo pipefail
 ROOT="$(cd "$1" && pwd)"; BV="$(cd "$2" && pwd)"; BP="$(cd "$3" && pwd)"; OUT="$4"
 mkdir -p "$OUT/gemengd"; OUT="$(cd "$OUT" && pwd)"
 . "$ROOT/scripts/lib/annotate.sh"
+. "$ROOT/scripts/lib/apt.sh"
 IMG="almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342"
 T="${RUNNER_TEMP:-/tmp}/da8abi"; rm -rf "$T"; mkdir -p "$T/v" "$T/p"
 
 echo "::group::libabigail (Ubuntu-archief) en de twee builds"
-sudo apt-get -qq update
-sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends abigail-tools > /dev/null
+apt_ubuntu update
+apt_ubuntu install -y --no-install-recommends abigail-tools > /dev/null
 abidiff --version
 tar -xzf "$BV/stage.tar.gz" -C "$T/v"
 tar -xzf "$BP/stage.tar.gz" -C "$T/p"

@@ -13,6 +13,8 @@
 VM_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tests/vm/versions.env
 . "$VM_ROOT/tests/vm/versions.env"
+# shellcheck source=scripts/lib/apt.sh
+. "$VM_ROOT/scripts/lib/apt.sh"
 VM_CURL=(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 --retry-delay 5
          --connect-timeout 30 --max-time 1800)
 VM_W=""
@@ -33,9 +35,8 @@ vm_host_setup() {
     echo "::error::/dev/kvm niet beschikbaar ($(ls -l /dev/kvm 2>&1); CPU-vlaggen vmx/svm: $(grep -cE 'vmx|svm' /proc/cpuinfo))"
     return 1
   fi
-  sudo apt-get -qq update
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
-    qemu-system-x86 qemu-utils cloud-image-utils > /dev/null
+  apt_ubuntu update
+  apt_ubuntu install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils > /dev/null
 }
 
 # Officieel AlmaLinux 8 GenericCloud-image: CHECKSUM ondertekend met de
