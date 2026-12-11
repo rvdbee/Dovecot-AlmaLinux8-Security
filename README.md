@@ -38,6 +38,8 @@ DirectAdmin-compilatieopties.
 
 ## Stand van de verificatie (11 december 2026)
 
+### Fase 1: build, patches en beveiliging
+
 Alle controles zijn groen in [run 48740359647](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48740359647).
 De logs en artifacts van die run zijn op 11 december 2026 gewist, omdat ze
 de DirectAdmin-configuratie bevatten (zie `docs/supply-chain.md`, §6); de
@@ -67,6 +69,24 @@ deed:
 | CVE-2026-52687 | `COMPRESS ZSTD` wordt geaccepteerd terwijl alleen DEFLATE is aangeboden | Geweigerd |
 | CVE-2025-59028 | Ongeldige SASL-invoer verbreekt de verbinding met het auth-proces | Nette foutmelding; inloggen blijft werken |
 | CVE-2026-27857/42006 | Diep geneste lijsten worden onbegrensd verwerkt | Begrensd: `Too many '('` |
+
+### Fase 2: productiegereedheid zonder testserver
+
+Er is geen DirectAdmin-testserver. In tijdelijke AlmaLinux 8-VM's (KVM,
+systemd) is daarom met de echte scripts en het echte artifact getest, met de
+officiële DirectAdmin-configuratie en echte Exim, Roundcube, PHP en MariaDB.
+Details, grenzen en GO/NO-GO-criteria: `docs/productie-gereedheid.md`.
+
+| Onderdeel | Resultaat |
+|---|---|
+| Preflight, installatie, rollback en foutscenario's (VM) | **23 van 23 geslaagd** (15 echt, 8 gesimuleerd); mailtoegang 1,0 s onderbroken ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)) |
+| Integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB (VM, DirectAdmin-configuratie) | **9 van 9 mailstromen geslaagd** vóór en na installatie, rollback en herinstallatie; tijdens de wissels 0 berichten verloren en de Roundcube-sessie bleef werken ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)) |
+| Belasting en stabiliteit (gepatcht tegen referentie) | **Geslaagd**: doorvoer en CPU binnen 1%, 0 crashes, 0 van 30 herstarts mislukt, valgrind gelijk ([run 48792494665](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48792494665)) |
+| ABI | 0 incompatibele wijzigingen volgens `abidiff`, wel 22 structuren met een andere indeling. Daarom blokkeert de preflight actieve plugins en doveadm-plugins die niet uit het artifact komen |
+| FTS (Xapian/flatcurve) | Onderzocht, niet gebouwd. Gebruikt DA01 FTS, dan weigert de preflight de installatie |
+
+Oordeel: **kandidaat, niet productiegereed verklaard.** Wat alleen op DA01
+kan worden gecontroleerd, staat in §14 van `docs/productie-gereedheid.md`.
 
 **Installeer niets op DA01** zonder expliciete toestemming van de eigenaar.
 Er is geen testserver met DirectAdmin; de vervangende tests in CI en de

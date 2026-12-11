@@ -354,7 +354,8 @@ SIMULATED = [
     "Domeinen, mailboxen, forwarders en quota zijn door de test aangemaakt in DirectAdmin-indeling, niet via het "
     "panel of de DirectAdmin-API",
     "PHP, Apache en MariaDB komen uit de officiële AlmaLinux 8-repositories, niet uit CustomBuild",
-    "Geen echte DNS, geen aflevering naar of ontvangst van externe servers; geen SpamAssassin/rspamd, ClamAV, "
+    "Geen echte DNS (alleen een lokale DNS-server met de MX van de testdomeinen naar de VM zelf), geen aflevering naar of "
+    "ontvangst van externe servers; geen SpamAssassin/rspamd, ClamAV, "
     "DKIM-ondertekening of SPF-controle",
     "Roundcube wordt bediend met HTTP-verzoeken zoals een browser die doet (zonder JavaScript), geen echte "
     "mailclients (Outlook, Apple Mail, Thunderbird, mobiel)",

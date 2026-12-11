@@ -21,13 +21,13 @@ Pigeonhole `2.4.1-4 (0a86619f+da8-security.1)`, Debian-patchset
 | Upstream-tests | `make check` 57.987 tests 0 fouten; Pigeonhole 132 geslaagd, 1 bekende upstream-fout | echt, container |
 | Functioneel | 22/22 tests (IMAP, POP3, LMTP, ManageSieve, Sieve, TLS, quota, zstd, PAM, passwd-file) | echt, container én VM met systemd |
 | Installatie, rollback, foutscenario's | 23 scenario's met de echte scripts, zie §5 | echt (15) en gesimuleerd (8), VM |
-| Integratie Exim, Roundcube, PHP, MariaDB | mailstromen vóór/na installatie, rollback en herinstallatie, zie §4 | echte onderdelen, DirectAdmin-configuratie, VM |
+| Integratie Exim, Roundcube, PHP, MariaDB | 9 van 9 mailstromen geslaagd vóór en na installatie, rollback en herinstallatie; installatie onder belasting zonder verloren berichten, zie §4 | echte onderdelen, DirectAdmin-configuratie, VM |
 | Belasting en stabiliteit | gepatcht tegen referentie, zie §6 | echt, containers |
 | ABI | geen verwijderde symbolen; wél andere struct-indeling, zie §7 | abidiff + gemengde test |
 | Herkomst | patches, bronnen en DirectAdmin-bestanden op SHA-256 en handtekening; SBOM, provenance, attestatie | CI |
 
-De runnummers en details staan in de PR-beschrijving en in de rapporten van
-het artifact (`reports/`).
+De runnummers staan per onderdeel hieronder en in de PR-beschrijving; de
+details in de rapporten van het artifact (`reports/`).
 
 ## 2. Geteste versies
 
@@ -83,6 +83,35 @@ seconde een SMTP-bericht. Gemeten worden de onderbreking van de mailtoegang,
 dat alle geaccepteerde berichten aankomen en dat een open Roundcube-sessie
 blijft werken.
 
+Uitkomst ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)):
+**geslaagd**. Alle 9 mailstromen slaagden in alle vier fases: met de
+referentiebuild, na de installatie, na de rollback en na herinstallatie.
+
+| Meting | Installatie | Rollback | Herinstallatie |
+|---|---|---|---|
+| Exitcode van het script | 0 | 0 | 0 |
+| Duur van het script | 53,9 s | 16,3 s | 52,9 s |
+| Langste onderbreking van IMAP-logins | 1,3 s | 1,8 s | 1,3 s |
+| SMTP-berichten geaccepteerd tijdens de wissel | 53 | 16 | 52 |
+| Daarvan niet afgeleverd | 0 | 0 | 0 |
+| Open Roundcube-sessie bleef werken | ja | ja | ja |
+
+Verder: de preflight herkent Exim 4.100.3, de LMTP-koppeling en Roundcube
+1.7.7 met zijn plugins; 84 beschermde paden (configuratie, certificaten,
+Exim- en Roundcube-configuratie, een klantmailbox) zijn na afloop bit voor
+bit gelijk; er staan geen panics, fatale fouten of crashes in de journal; de
+bewaking na de installatie meldt alleen de vastzetting in
+`custom_versions.txt` (WARNING, zie §14).
+
+**Bevinding over de DirectAdmin-configuratie (los van Dovecot).** Bij mail
+van een ingelogde afzender, zoals verzenden via Roundcube, zoekt Exim eerst
+de MX van het ontvangende domein op (router `lookuphost`), ook als dat
+domein op de server zelf staat. Zonder werkende DNS voor zo'n domein weigert
+Exim de ontvanger met `550 No such recipient here`. In de VM is daarom een
+lokale DNS ingericht met per testdomein een MX naar de VM zelf, zoals een
+echte server die in DNS heeft. Op DA01 hoort de DNS van de eigen domeinen al
+te werken; de controle na de installatie in §12 dekt dit.
+
 Afwijkingen van een echte DirectAdmin-server worden per run vastgelegd in
 `afwijkingen.txt`, onder meer:
 
@@ -99,9 +128,10 @@ Afwijkingen van een echte DirectAdmin-server worden per run vastgelegd in
   verwijst (zoals `majordomo`), lege bestanden en mappen onder
   `/etc/virtual/` waar `exim.conf` en `exim.pl` naar verwijzen (ook per
   domein) en de koppeling `/usr/sbin/exim`;
-- Roundcube via `public_html/` als webroot (Apache-alias `/roundcube`) en
-  zonder DNS-controle van e-mailadressen (`email_dns_check`), want de
-  testdomeinen hebben geen DNS.
+- een lokale DNS-server (dnsmasq) met per testdomein een MX naar de VM
+  zelf; Roundcube houdt daardoor de DNS-controle van e-mailadressen
+  (`email_dns_check`) aan, zoals in de DirectAdmin-configuratie;
+- Roundcube via `public_html/` als webroot (Apache-alias `/roundcube`).
 
 ## 5. Installatie en rollback: wat in de VM is aangetoond
 
@@ -132,10 +162,11 @@ Configuratie, certificaten, `/etc/virtual`, de DirectAdmin-unit en een
 bestaande mailbox worden in elk scenario op inhoud, rechten en tijdstempels
 gecontroleerd.
 
-Uitkomst: **23 van 23 scenario's geslaagd** (15 echt, 8 gesimuleerd). De
-mailtoegang was bij de installatie 0,7 s onderbroken. Na de installatie
-slaagde de volledige functionele suite onder systemd (22/22), net als bij
-de referentiebuild vooraf.
+Uitkomst ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)):
+**23 van 23 scenario's geslaagd** (15 echt, 8 gesimuleerd). De mailtoegang
+was bij de installatie 1,0 s onderbroken (eerdere runs: 0,7 en 1,5 s). Na
+de installatie slaagde de volledige functionele suite onder systemd
+(22/22), net als bij de referentiebuild vooraf.
 
 Aandachtspunt: Dovecot 2.4 maakt bij elk inlezen van de configuratie
 (ook `doveconf -n`) een anoniem tijdelijk bestand in `/tmp` en verwijdert dat
@@ -202,8 +233,8 @@ zijn niet gemeten.
 DWARF-typeinformatie) en draait de functionele tests met de gepatchte
 bibliotheken plus alle 39 plugins uit de referentiebuild.
 
-- 50 bibliotheken en plugins vergeleken: 31 identiek, 19 gewijzigd, 0
-  incompatibel volgens `abidiff`. Geen geëxporteerde functies of variabelen
+- 50 bibliotheken en plugins vergeleken ([run 48823041608](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48823041608)):
+  31 identiek, 19 gewijzigd, 0 incompatibel volgens `abidiff`. Geen geëxporteerde functies of variabelen
   verdwenen. De ABI-versie die Dovecot bij het laden controleert, blijft
   `2.4.ABIv1`.
 - **Wel een andere struct-indeling** bij 22 typen. De Debian-patches voegen
@@ -331,6 +362,8 @@ bibliotheken plus alle 39 plugins uit de referentiebuild.
    `journalctl -fu dovecot` en `tail -f /var/log/exim/mainlog`.
 5. Na de installatie:
    - inloggen via Roundcube met de testmailbox;
+   - via Roundcube een bericht versturen naar een andere mailbox op de
+     server (gebruikt de DNS van het domein, zie §4);
    - een bericht ontvangen van buiten;
    - een Sieve-filter aanmaken en testen;
    - controleren of de Exim-wachtrij leeg raakt (`exim -bpc`).

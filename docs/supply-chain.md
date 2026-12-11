@@ -165,10 +165,11 @@ te downloaden is, geeft geen recht om het verder te verspreiden. Daarom:
   van de DirectAdmin-configuratie stonden: de broninventarisaties van vóór
   de verwijdering, de onderzoeksrun, en van de builds de functionele tests
   (`doveconf -n` in het log), de testrapporten, de rollbacktests, de
-  ABI-controle en de opleverpakketten. Later die dag ook de logs en het
-  artifact van drie VM-integratieruns: in één haalde een Exim-foutmelding
-  een expansie uit `exim.conf` aan (vóór de redactie hierboven), in twee
-  toonde een diagnoseregel een lookup-specificatie uit `exim.conf`. Sindsdien
+  ABI-controle en de opleverpakketten. Later die dag ook de logs van drie
+  runs met een VM-integratietest en de artifacts van twee daarvan: in één
+  haalde een Exim-foutmelding een expansie uit `exim.conf` aan (vóór de
+  redactie hierboven), in twee toonde een diagnoseregel een
+  lookup-specificatie uit `exim.conf`. Sindsdien
   drukt de diagnose alleen af wat op een witte lijst staat: vaste
   Exim-meldingen, router- en transportnamen, paden, foutcodes en
   bestandsrechten. De runs zelf en hun uitkomst per job zijn nog zichtbaar. Een nieuwe scan van alle overgebleven logs, ook van de
