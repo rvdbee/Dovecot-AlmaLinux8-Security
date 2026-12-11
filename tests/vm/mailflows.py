@@ -294,66 +294,153 @@ def f_rc_login():
     return "ingelogd (%s)" % final.split("?", 1)[-1][:60]
 
 
-ROUTER_TRACE = re.compile(r'-+> ([A-Za-z0-9_]+) router <-+|([A-Za-z0-9_]+) router (skipped: [a-z_ ]+|declined|'
-                          r'passed|forced address failure)')
+# Diagnose bij een geweigerde ontvanger. Alles hieronder drukt alleen vaste
+# meldingen van Exim, router- en transportnamen, paden, foutcodes en
+# bestandsrechten af: nooit tekst uit exim.conf of exim.pl (DirectAdmin).
+ROUTE_KEEP = [re.compile(p) for p in (
+    r'^[A-Za-z0-9_-]+ router (skipped: [a-z_ ]+|declined|called for \S+|forced address failure)',
+    r'^routed by [A-Za-z0-9_-]+ router$',
+    r'^calling [A-Za-z0-9_-]+ router$',
+    r'^checking (domains|local_parts|senders|require_files|condition|for local user)$',
+    r'^Starting Perl interpreter$',
+    r'^no more routers$',
+    r'^queued for [A-Za-z0-9_-]+ transport',
+)]
+RESULT_RE = re.compile(r'(is undeliverable: .*|router = [A-Za-z0-9_-]+, transport = [A-Za-z0-9_-]+|verified$|'
+                       r'failed to verify: .*|cannot be resolved at this time: .*)')
 
 
-def router_trace(args):
-    """Welke routers Exim probeert en waarom ze afvallen: alleen router-namen
-    en de vaste redenen van Exim uit de debuguitvoer, geen expansies."""
-    rcode, o = sh(["/usr/sbin/exim", "-d+route"] + args)
-    steps = []
-    for line in o.splitlines():
-        m = ROUTER_TRACE.search(line)
-        if m:
-            steps.append(m.group(1) + ":" if m.group(1) else "%s %s" % (m.group(2), m.group(3).strip()))
-    # alleen het laatste deel: daar valt de beslissing
-    return " ".join(steps)[-1200:]
+def addr_result(out):
+    """Alleen de uitkomstregel van exim -bt/-bv (vaste tekst en namen)."""
+    hits = [m.group(1) for m in (RESULT_RE.search(l.strip()) for l in out.splitlines()) if m]
+    if not hits:
+        return "(geen uitkomst)"
+    # Een eigen melding uit exim.conf (cannot_route_message, expansiefout)
+    # kan tekst van DirectAdmin bevatten: alleen korte meldingen zonder
+    # expansietekens tonen.
+    head, sep, msg = hits[-1].partition(": ")
+    if sep and (re.search(r'[${}"\'\\]', msg) or len(msg) > 60):
+        msg = "(melding weggelaten)"
+    return head + sep + msg
 
 
-QUOTED = re.compile(r'"[^"\n]*"|\'[^\'\n]*\'')
-
-
-def router_section(args, router="virtual_mailbox", n=40):
-    """De debugregels vanaf één router tot de volgende (of het einde). Tekst
-    tussen aanhalingstekens (lijsten en expansies uit exim.conf) wordt
-    vervangen door "...", regels met resterende expansietekens vallen weg."""
-    rcode, o = sh(["/usr/sbin/exim", "-d+route"] + args)
-    res, inside, dropped = [], False, 0
-    for line in o.splitlines():
+def router_decisions(out, router="virtual_mailbox"):
+    """De beslisregels van één router uit -d+route-uitvoer, via een witte lijst."""
+    res, inside = [], False
+    for line in out.splitlines():
+        line = re.sub(r'^\s*[0-9]+\s', '', line).replace('╎', '').strip()
         m = re.search(r'-+> ([A-Za-z0-9_-]+) router <-+', line)
         if m:
             inside = m.group(1) == router
             continue
-        if not inside:
+        if inside and any(k.search(line) for k in ROUTE_KEEP):
+            res.append(line[:100])
+    return " / ".join(res) or "(router niet bereikt)"
+
+
+STRACE_SKIP = re.compile(r'^/(usr/(lib|lib64|libexec|share|local/(lib|lib64|share))|lib|lib64|proc|sys|dev|run/nscd|'
+                         r'etc/(ld\.so|localtime|nsswitch|host\.conf|resolv\.conf|gai\.conf|hosts|passwd|group|'
+                         r'shadow|services|protocols|ssl|pki|crypto-policies|selinux|login\.defs)|var/lib/sss)')
+STRACE_LINE = re.compile(r'^(?:\d+\s+)?([a-z0-9_]+)\((?:AT_FDCWD, |-?\d+, )?"([^"]*)"[^=]*=\s*(-1 ([A-Z]+)|\d+)')
+CREDS_LINE = re.compile(r'^(?:\d+\s+)?(set(?:res)?[ug]id|setgroups)\(([^)]*)\)\s*=\s*0')
+
+
+def strace_summary(path):
+    """Uit een strace-bestand: mislukte bestandstoegang (systeemaanroep, pad,
+    foutcode), gelezen paden buiten het systeem, en wisselingen van uid/gid."""
+    fails, seen, creds = [], [], []
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError as e:
+        return "strace: %s" % e
+    for line in lines:
+        m = CREDS_LINE.search(line)
+        if m:
+            c = "%s(%s)" % (m.group(1), m.group(2)[:40])
+            if c not in creds:
+                creds.append(c)
             continue
-        line = QUOTED.sub('"..."', line)
-        if re.search(r'[${}`\\"\']', line.replace('"..."', '')):
-            dropped += 1
+        m = STRACE_LINE.search(line)
+        if not m or m.group(1) in ("execve", "readlink", "getcwd") or STRACE_SKIP.search(m.group(2) or "/"):
             continue
-        line = re.sub(r'^\s*[0-9:. ]+\s', '', line).strip()[:160]
-        if line:
-            res.append(line)
-    return "%s (rc %d, %d regels weggelaten)" % (" / ".join(res[:n]) or "(geen regels)", rcode, dropped)
+        p = m.group(2)
+        if not p.startswith("/"):
+            continue
+        if m.group(4):
+            e = "%s %s %s" % (m.group(1), p, m.group(4))
+            if e not in fails:
+                fails.append(e)
+        elif p not in seen:
+            seen.append(p)
+    return ("uid/gid: %s\n    mislukt: %s\n    geopend: %s" % (
+        " ".join(creds[-6:]) or "-", "; ".join(fails[:25]) or "-", " ".join(seen[:30]) or "-"))
+
+
+def strace_cmd(cmd):
+    out = "/var/tmp/da8-strace.txt"
+    rc, o = sh(["strace", "-f", "-qq", "-o", out, "-e",
+                "trace=%file,setuid,setgid,setresuid,setresgid,setgroups"] + cmd)
+    return o, strace_summary(out)
+
+
+def stat_line(p):
+    import grp
+    import pwd
+    try:
+        st = os.lstat(p)
+    except OSError as e:
+        return "%s: %s" % (p, e.strerror)
+    def name(f, i):
+        try:
+            return f(i)[0]
+        except KeyError:
+            return str(i)
+    return "%s %o %s:%s" % (p, st.st_mode & 0o7777, name(pwd.getpwuid, st.st_uid), name(grp.getgrgid, st.st_gid))
+
+
+DIAG_DONE = []
 
 
 def submission_diag(rcpt="bob@example.test", user="alice"):
-    """Na een geweigerde ontvanger bij het verzenden: routering per context
-    (alleen router- en transportnamen) en een directe inzending op poort 587."""
-    out = []
+    """Na een geweigerde ontvanger bij het verzenden: uitkomst van adrestests
+    in verschillende vormen, bestandstoegang (strace) bij een mislukte en een
+    geslaagde test en bij de echte inzending op poort 587, en rechten."""
+    if DIAG_DONE:
+        return "(diagnose: zie de eerste fase)"
+    DIAG_DONE.append(1)
     me = "%s@example.test" % user
-    for label, extra in (("zonder context", []),
-                         ("afzender alice, ::1, geauthenticeerd", ["-f", me, "-oMa", "::1", "-oMai", me]),
-                         ("afzender alice, 127.0.0.1, geauthenticeerd", ["-f", me, "-oMa", "127.0.0.1", "-oMai", me])):
-        rcode, o = sh(["/usr/sbin/exim", "-bt"] + extra + [rcpt])
-        out.append("exim -bt (%s): %s" % (label, " | ".join(l.strip() for l in redact(o).splitlines()
-                                                             if l.strip())[:300]))
-    out.append("routers bij verificatie (exim -bv, afzender alice): %s" % router_trace(["-bv", "-f", me, rcpt]))
-    out.append("routers bij aflevering (exim -bt, afzender alice): %s" % router_trace(["-bt", "-f", me, rcpt]))
-    out.append("router virtual_mailbox bij verificatie (exim -bv): %s" % router_section(["-bv", "-f", me, rcpt]))
-    out.append("routers zoals bij poort 25 (exim -bt, afzender bob, 127.0.0.1, zonder AUTH): %s" % router_trace(
-        ["-bt", "-f", "bob@example.test", "-oMa", "127.0.0.1", "-oMr", "esmtp", rcpt]))
-    for host in ("127.0.0.1", "::1"):
+    out = ["== Diagnose: geweigerde ontvanger bij verzenden =="]
+    # 1. Uitkomst per vorm (zonder en met debuguitvoer)
+    for label, args in (("-bt", ["-bt", rcpt]),
+                        ("-bt -f alice", ["-bt", "-f", me, rcpt]),
+                        ("-bv -f alice", ["-bv", "-f", me, rcpt]),
+                        ("-bt -f alice -oMa 127.0.0.1 -oMai alice", ["-bt", "-f", me, "-oMa", "127.0.0.1", "-oMai", me, rcpt]),
+                        ("-v -bt -f alice", ["-v", "-bt", "-f", me, rcpt]),
+                        ("-d+route -bt -f alice", ["-d+route", "-bt", "-f", me, rcpt]),
+                        ("-d+route -bv -f alice", ["-d+route", "-bv", "-f", me, rcpt])):
+        rcode, o = sh(["/usr/sbin/exim"] + args)
+        line = "exim %s: rc %d, %s" % (label, rcode, addr_result(o))
+        if args[0] == "-d+route":
+            line += " | virtual_mailbox: %s" % router_decisions(o)
+        out.append(line)
+    # 2. Bestandstoegang bij -bt zonder en met debug, en bij -bv
+    if sh(["sh", "-c", "command -v strace"])[0] != 0:
+        sh(["dnf", "-y", "-q", "install", "strace"], timeout=300)
+    for label, args in (("-bt -f alice", ["-bt", "-f", me, rcpt]),
+                        ("-d+route -bt -f alice", ["-d+route", "-bt", "-f", me, rcpt]),
+                        ("-bv -f alice", ["-bv", "-f", me, rcpt])):
+        o, summ = strace_cmd(["/usr/sbin/exim"] + args)
+        out.append("strace exim %s (%s):\n    %s" % (label, addr_result(o), summ))
+    # 3. De echte inzending op poort 587, met strace op de Exim-daemon
+    rcode, pid = sh(["systemctl", "show", "-p", "MainPID", "--value", "exim"])
+    pid = pid.strip()
+    st = None
+    if pid.isdigit() and pid != "0":
+        st = subprocess.Popen(["strace", "-f", "-qq", "-o", "/var/tmp/da8-strace-587.txt", "-e",
+                               "trace=%file,setuid,setgid,setresuid,setresgid,setgroups", "-p", pid],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(2)
+    for host in ("127.0.0.1",):
         try:
             sm = smtplib.SMTP(host, 587, timeout=30)
             sm.ehlo("client.example.test")
@@ -370,7 +457,37 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
                 host, "STARTTLS" if tls else "zonder TLS", user, code, msg.decode("utf-8", "replace")[:120]))
         except Exception as e:  # noqa
             out.append("poort 587 via %s: %s: %s" % (host, type(e).__name__, str(e)[:160]))
-    return "\n".join(out)
+    if st:
+        time.sleep(2)
+        st.send_signal(2)
+        try:
+            st.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            st.kill()
+        out.append("strace Exim-daemon tijdens poort 587:\n    %s" % strace_summary("/var/tmp/da8-strace-587.txt"))
+    # 4. Proef: thuismap van de domeineigenaar doorzoekbaar (DirectAdmin
+    # zet /home/<gebruiker> op 711); daarna terugzetten.
+    home = "/home/da-owner"
+    mode = os.stat(home).st_mode & 0o7777
+    if not mode & 0o001:
+        os.chmod(home, mode | 0o011)
+        try:
+            for label, args in (("-bt -f alice", ["-bt", "-f", me, rcpt]), ("-bv -f alice", ["-bv", "-f", me, rcpt])):
+                rcode, o = sh(["/usr/sbin/exim"] + args)
+                out.append("proef %s op %o: exim %s: rc %d, %s" % (home, mode | 0o011, label, rcode, addr_result(o)))
+        finally:
+            os.chmod(home, mode)
+    # 5. Rechten en de Exim-gebruiker
+    rcode, o = sh(["/usr/sbin/exim", "-bP", "exim_user", "exim_group"])
+    out.append("exim: %s" % " ".join(l.strip() for l in o.splitlines() if re.match(r'^exim_(user|group) = \S+$', l.strip())))
+    out.append("id mail: %s" % sh(["id", "mail"])[1].strip()[:200])
+    out.append("rechten: %s" % "; ".join(stat_line(p) for p in (
+        "/etc/exim.pl", "/etc/exim.conf", "/etc/virtual", "/etc/virtual/domains", "/etc/virtual/domainowners",
+        "/etc/virtual/example.test", "/etc/virtual/example.test/passwd", "/home/da-owner", "/home/da-owner/imap",
+        MAILHOME, MAILHOME + "/bob")))
+    text = "\n".join(out)
+    print(text, flush=True)
+    return "diagnose afgedrukt in het log (alleen in de eerste fase)"
 
 
 @flow("roundcube-verzenden", "Roundcube: versturen via Exim (SMTP-authenticatie) naar een andere mailbox")
