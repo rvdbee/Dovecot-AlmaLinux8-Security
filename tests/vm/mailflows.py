@@ -324,21 +324,7 @@ def addr_result(out):
     return head + sep + msg
 
 
-def router_decisions(out, router="virtual_mailbox"):
-    """De beslisregels van één router uit -d+route-uitvoer, via een witte lijst."""
-    res, inside = [], False
-    for line in out.splitlines():
-        line = re.sub(r'^\s*[0-9]+\s', '', line).replace('╎', '').strip()
-        m = re.search(r'-+> ([A-Za-z0-9_-]+) router <-+', line)
-        if m:
-            inside = m.group(1) == router
-            continue
-        if inside and any(k.search(line) for k in ROUTE_KEEP):
-            res.append(line[:100])
-    return " / ".join(res) or "(router niet bereikt)"
-
-
-STRACE_SKIP = re.compile(r'^/(usr/(lib|lib64|libexec|share|local/(lib|lib64|share))|lib|lib64|proc|sys|dev|run/nscd|'
+STRACE_SKIP = re.compile(r'^/(usr/(lib|lib64|libexec|share|local/(lib|lib64|share))|lib|lib64|proc|sys|dev|run/nscd|etc/exim[./]|etc/system-fips|'
                          r'etc/(ld\.so|localtime|nsswitch|host\.conf|resolv\.conf|gai\.conf|hosts|passwd|group|'
                          r'shadow|services|protocols|ssl|pki|crypto-policies|selinux|login\.defs)|var/lib/sss)')
 STRACE_LINE = re.compile(r'^(?:\d+\s+)?([a-z0-9_]+)\((?:AT_FDCWD, |-?\d+, )?"([^"]*)"[^=]*=\s*(-1 ([A-Z]+)|\d+)')
@@ -376,6 +362,46 @@ def strace_summary(path):
         " ".join(creds[-6:]) or "-", "; ".join(fails[:25]) or "-", " ".join(seen[:30]) or "-"))
 
 
+PURE_VAR = re.compile(r'^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$')
+DBG_ITEM = re.compile(r'(considering|value|result): (.*)$')
+
+
+def router_vars(args, router="virtual_mailbox"):
+    """Welke Exim-variabelen tijdens één router worden opgevraagd (ook vanuit
+    exim.pl) met hun waarde, korte uitkomsten (yes/no) en de beslissing.
+    Alleen enkelvoudige variabelen: geen expansietekst uit exim.conf of exim.pl."""
+    rcode, o = sh(["/usr/sbin/exim", "-d+route+expand"] + args)
+    inside, pending, pairs, results, decision = False, None, [], [], []
+    for raw in o.splitlines():
+        line = re.sub(r'^\s*[0-9]+\s', '', raw).strip()
+        m = re.search(r'-+> ([A-Za-z0-9_-]+) router <-+', line)
+        if m:
+            if inside:
+                break
+            inside = m.group(1) == router
+            continue
+        if not inside:
+            continue
+        if any(k.search(line) for k in ROUTE_KEEP) and " router " in line:
+            decision.append(line[:100])
+        m = DBG_ITEM.search(line)
+        if not m:
+            continue
+        kind, val = m.group(1), m.group(2).strip()
+        if kind == "considering":
+            v = PURE_VAR.match(val)
+            pending = v.group(1) if v else None
+        elif kind == "value" and pending:
+            pv = "%s=%s" % (pending, val[:60] if not re.search(r'[${}"\'\\]', val) else "(weggelaten)")
+            if pv not in pairs:
+                pairs.append(pv)
+            pending = None
+        elif kind == "result" and re.match(r'^(yes|no|true|false|0|1|<empty>|)$', val):
+            results.append(val or "(leeg)")
+    return "variabelen: %s | korte uitkomsten: %s | %s" % (
+        " ".join(pairs[:30]) or "-", " ".join(results[-8:]) or "-", " / ".join(decision) or "(geen beslissing)")
+
+
 def strace_cmd(cmd):
     out = "/var/tmp/da8-strace.txt"
     rc, o = sh(["strace", "-f", "-qq", "-o", out, "-e",
@@ -411,24 +437,25 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
     me = "%s@example.test" % user
     out = ["== Diagnose: geweigerde ontvanger bij verzenden =="]
     # 1. Uitkomst per vorm (zonder en met debuguitvoer)
-    for label, args in (("-bt", ["-bt", rcpt]),
-                        ("-bt -f alice", ["-bt", "-f", me, rcpt]),
-                        ("-bv -f alice", ["-bv", "-f", me, rcpt]),
-                        ("-bt -f alice -oMa 127.0.0.1 -oMai alice", ["-bt", "-f", me, "-oMa", "127.0.0.1", "-oMai", me, rcpt]),
-                        ("-v -bt -f alice", ["-v", "-bt", "-f", me, rcpt]),
-                        ("-d+route -bt -f alice", ["-d+route", "-bt", "-f", me, rcpt]),
-                        ("-d+route -bv -f alice", ["-d+route", "-bv", "-f", me, rcpt])):
+    ctx = (("-bt (afzender root)", ["-bt", rcpt]),
+           ("-bt -f alice", ["-bt", "-f", me, rcpt]),
+           ("-bv -f alice", ["-bv", "-f", me, rcpt]),
+           ("-bt -f alice -oMai alice", ["-bt", "-f", me, "-oMai", me, rcpt]),
+           ("-bt -f alice -oMa 127.0.0.1", ["-bt", "-f", me, "-oMa", "127.0.0.1", rcpt]),
+           ("-bt -f alice -oMa 127.0.0.1 -oMai alice", ["-bt", "-f", me, "-oMa", "127.0.0.1", "-oMai", me, rcpt]),
+           ("-bt -f bob -oMai bob", ["-bt", "-f", rcpt, "-oMai", rcpt, rcpt]),
+           ("-bt -f onbekend@example.test", ["-bt", "-f", "onbekend@example.test", rcpt]),
+           ("-bt -f iemand@extern.test", ["-bt", "-f", "iemand@extern.test", rcpt]),
+           ("-bt -f root@localhost", ["-bt", "-f", "root@localhost", rcpt]))
+    for label, args in ctx:
         rcode, o = sh(["/usr/sbin/exim"] + args)
-        line = "exim %s: rc %d, %s" % (label, rcode, addr_result(o))
-        if args[0] == "-d+route":
-            line += " | virtual_mailbox: %s" % router_decisions(o)
-        out.append(line)
+        out.append("exim %s: rc %d, %s" % (label, rcode, addr_result(o)))
+    for label, args in (ctx[1], ctx[3], ctx[0]):
+        out.append("virtual_mailbox bij %s: %s" % (label, router_vars(args)))
     # 2. Bestandstoegang bij -bt zonder en met debug, en bij -bv
     if sh(["sh", "-c", "command -v strace"])[0] != 0:
         sh(["dnf", "-y", "-q", "install", "strace"], timeout=300)
-    for label, args in (("-bt -f alice", ["-bt", "-f", me, rcpt]),
-                        ("-d+route -bt -f alice", ["-d+route", "-bt", "-f", me, rcpt]),
-                        ("-bv -f alice", ["-bv", "-f", me, rcpt])):
+    for label, args in (ctx[1], ctx[3], ctx[0]):
         o, summ = strace_cmd(["/usr/sbin/exim"] + args)
         out.append("strace exim %s (%s):\n    %s" % (label, addr_result(o), summ))
     # 3. De echte inzending op poort 587, met strace op de Exim-daemon
@@ -465,19 +492,7 @@ def submission_diag(rcpt="bob@example.test", user="alice"):
         except subprocess.TimeoutExpired:
             st.kill()
         out.append("strace Exim-daemon tijdens poort 587:\n    %s" % strace_summary("/var/tmp/da8-strace-587.txt"))
-    # 4. Proef: thuismap van de domeineigenaar doorzoekbaar (DirectAdmin
-    # zet /home/<gebruiker> op 711); daarna terugzetten.
-    home = "/home/da-owner"
-    mode = os.stat(home).st_mode & 0o7777
-    if not mode & 0o001:
-        os.chmod(home, mode | 0o011)
-        try:
-            for label, args in (("-bt -f alice", ["-bt", "-f", me, rcpt]), ("-bv -f alice", ["-bv", "-f", me, rcpt])):
-                rcode, o = sh(["/usr/sbin/exim"] + args)
-                out.append("proef %s op %o: exim %s: rc %d, %s" % (home, mode | 0o011, label, rcode, addr_result(o)))
-        finally:
-            os.chmod(home, mode)
-    # 5. Rechten en de Exim-gebruiker
+    # 4. Rechten en de Exim-gebruiker
     rcode, o = sh(["/usr/sbin/exim", "-bP", "exim_user", "exim_group"])
     out.append("exim: %s" % " ".join(l.strip() for l in o.splitlines() if re.match(r'^exim_(user|group) = \S+$', l.strip())))
     out.append("id mail: %s" % sh(["id", "mail"])[1].strip()[:200])
