@@ -201,28 +201,36 @@ if os.path.exists("/etc/exim.pl"):
                             open("/etc/exim.pl", encoding="utf-8", errors="replace").read()))
 paths |= set("/etc/virtual/${domain}/" + n for n in ("aliases", "autoresponder.conf", "vacation.conf", "filter",
                                                     "filter.conf", "passwd", "quota"))
-for raw in sorted(paths):
+cands_all = set()
+for raw in paths:
     # alleen het pad zelf: het domein behouden, afkappen bij de eerste
     # overige expansie ({, }, $)
     p = DOMVAR.sub("\0", raw)
     p = re.split(r'[{}$]', p)[0].replace("\0", "${domain}")
-    cands = [p.replace("${domain}", d) for d in domains] if "${domain}" in p else [p]
-    for c in cands:
-        if c.endswith("/"):
-            # /etc/virtual/<map>/ of /etc/virtual/<domein>/<map>/
-            if c.count("/") in (4, 5) and not os.path.exists(c):
-                os.makedirs(c)
-                os.chown(c, mail.pw_uid, mail.pw_gid)
-                os.chmod(c, 0o750)
-                made.append(c)
-            continue
-        if os.path.exists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):
-            continue
-        os.makedirs(os.path.dirname(c), exist_ok=True)
-        open(c, "a").close()
-        os.chown(c, mail.pw_uid, mail.pw_gid)
-        os.chmod(c, 0o644)
-        made.append(c)
+    cands_all.update([p.replace("${domain}", d) for d in domains] if "${domain}" in p else [p])
+# Mappen: paden met een slash aan het eind, en paden waar een ander pad onder
+# valt (exim.pl plakt bijvoorbeeld een bestandsnaam achter een map).
+dirs = set(c.rstrip("/") for c in cands_all if c.endswith("/"))
+files = set(c for c in cands_all if not c.endswith("/"))
+for f in list(files):
+    if any(o != f and o.startswith(f + "/") for o in cands_all):
+        files.discard(f)
+        dirs.add(f)
+for d in sorted(dirs):
+    # /etc/virtual/<map> of /etc/virtual/<domein>/<map>
+    if d.count("/") in (3, 4) and not os.path.lexists(d):
+        os.makedirs(d)
+        os.chown(d, mail.pw_uid, mail.pw_gid)
+        os.chmod(d, 0o750)
+        made.append(d + "/")
+for c in sorted(files):
+    if os.path.lexists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):
+        continue
+    os.makedirs(os.path.dirname(c), exist_ok=True)
+    open(c, "a").close()
+    os.chown(c, mail.pw_uid, mail.pw_gid)
+    os.chmod(c, 0o644)
+    made.append(c)
 print("aangemaakt (leeg): %d bestanden en mappen onder /etc/virtual" % len(made))
 PY
 # Benoemde lijsten (+naam) die exim.conf gebruikt maar niet zelf definieert,
