@@ -1,0 +1,394 @@
+# -*- coding: utf-8 -*-
+"""Mailstromen door de volledige DirectAdmin-achtige stack in de test-VM:
+Exim (DirectAdmin-configuratie) -> LMTP -> Dovecot, IMAP/POP3, Roundcube
+(login, versturen, Sieve-filter via de managesieve-plugin), doorsturen,
+quota, herstarts en een Exim-wachtrij die na een Dovecot-storing wordt
+afgeleverd. Alleen synthetische accounts.
+
+Gebruik: platform-python -I -B mailflows.py <label> <uitvoermap>
+(tests/vm/integration.py importeert ook de Roundcube-client hieruit.)"""
+import http.cookiejar
+import imaplib
+import json
+import os
+import poplib
+import re
+import smtplib
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from email.mime.text import MIMEText
+
+socket.setdefaulttimeout(30)
+PW = dict((u, "VirtTest-Only-" + u) for u in ("alice", "bob", "quotauser"))
+RC = "http://127.0.0.1/roundcube/"
+CTX = ssl.SSLContext(ssl.PROTOCOL_TLS)
+CTX.check_hostname = False
+CTX.verify_mode = ssl.CERT_NONE
+RESULTS = []
+TAG = "onbekend"
+MAILHOME = "/home/da-owner/imap/example.test"
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def sh(cmd, timeout=120):
+    p = subprocess.run(cmd, shell=isinstance(cmd, str), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True, timeout=timeout)
+    return p.returncode, p.stdout
+
+
+def exim_log(n=40):
+    rc, path = sh(["/usr/sbin/exim", "-bP", "-n", "log_file_path"])
+    base = (path.strip().split(":")[0] or "/var/spool/exim/log/%slog")
+    res = []
+    for kind in ("main", "reject", "panic"):
+        p = base.replace("%s", kind).replace("%D", time.strftime("%Y%m%d"))
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                res.append("--- %s:\n%s" % (p, "".join(f.readlines()[-n:])))
+        except (IOError, OSError):
+            pass
+    return "\n".join(res)
+
+
+def imap(user):
+    m = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=CTX)
+    m.login("%s@example.test" % user, PW[user])
+    return m
+
+
+def find(user, needle, mailbox="INBOX", timeout=45):
+    """Wacht tot een bericht met 'needle' in het onderwerp in de map staat."""
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            m = imap(user)
+            typ, _ = m.select('"%s"' % mailbox)
+            if typ == "OK":
+                typ, data = m.search(None, "SUBJECT", '"%s"' % needle)
+                if data and data[0]:
+                    num = data[0].split()[-1]
+                    typ, msg = m.fetch(num, "(RFC822.HEADER)")
+                    m.logout()
+                    return msg[0][1].decode("utf-8", "replace")
+            m.logout()
+        except Exception:  # noqa
+            pass
+        time.sleep(1.5)
+    return None
+
+
+def smtp_send(rcpt, subject, body="testinhoud\r\n", port=25, sender="bob@example.test", size=0):
+    msg = MIMEText(body + ("x" * 76 + "\n") * (size // 77), "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = rcpt
+    msg["Message-ID"] = "<%s.%s@example.test>" % (re.sub(r'\W', '', subject), TAG)
+    s = smtplib.SMTP("127.0.0.1", port, timeout=60)
+    s.ehlo("client.example.test")
+    s.sendmail(sender, [rcpt], msg.as_string())
+    s.quit()
+
+
+def queue_ids(needle=None):
+    rc, out = sh(["/usr/sbin/exim", "-bp"])
+    ids = re.findall(r'^\s*\S+\s+\S+\s+([0-9A-Za-z]{6}-[0-9A-Za-z]{6,11}-[0-9A-Za-z]{2,4})', out, re.M)
+    if needle is None:
+        return ids
+    res = []
+    for i in ids:
+        rc, hdr = sh(["/usr/sbin/exim", "-Mvh", i])
+        if needle in hdr:
+            res.append(i)
+    return res
+
+
+def flow(fid, title):
+    def deco(fn):
+        def run():
+            t0 = time.time()
+            try:
+                detail = fn() or ""
+                st = "PASS"
+            except Exception as e:  # noqa
+                detail = "%s: %s\n%s" % (type(e).__name__, e, exim_log())
+                st = "FAIL"
+            RESULTS.append({"id": fid, "titel": title, "status": st, "detail": str(detail)[:4000],
+                            "duur_s": round(time.time() - t0, 1)})
+            print("[%s] %s: %s" % (st, title, str(detail)[:600 if st == "PASS" else 3000]), flush=True)
+        FLOWS.append(run)
+        return run
+    return deco
+
+
+FLOWS = []
+
+
+# ---------------------------------------------------------------------------
+# Roundcube (HTTP, zoals een browser)
+
+class Roundcube(object):
+    def __init__(self):
+        self.jar = http.cookiejar.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.token = None
+
+    def req(self, query, data=None, ajax=False):
+        url = RC + ("?" + urllib.parse.urlencode(query) if query else "")
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        r = urllib.request.Request(url, data=body)
+        if ajax and self.token:
+            r.add_header("X-Roundcube-Request", self.token)
+        with self.op.open(r, timeout=60) as resp:
+            text = resp.read().decode("utf-8", "replace")
+            final = resp.geturl()
+        m = re.search(r'"request_token":"([^"]+)"', text) or re.search(r'name="_token" value="([^"]+)"', text)
+        if m:
+            self.token = m.group(1)
+        return text, final
+
+    def login(self, user):
+        self.req({"_task": "login"})
+        text, final = self.req({"_task": "login"}, {
+            "_token": self.token, "_task": "login", "_action": "login", "_timezone": "Europe/Amsterdam",
+            "_url": "", "_user": "%s@example.test" % user, "_pass": PW[user]})
+        if "_task=mail" not in final and '"task":"mail"' not in text:
+            raise AssertionError("Roundcube-login mislukt (eindigde op %s)" % final)
+        return final
+
+    def send(self, to, subject, body):
+        text, final = self.req({"_task": "mail", "_action": "compose"})
+        cid = re.search(r'_id=([0-9a-zA-Z]+)', final) or re.search(r'"compose_id":"([^"]+)"', text)
+        ident = re.search(r'name="_from"[^>]*>\s*<option value="(\d+)"', text)
+        assert cid and ident, "compose-scherm zonder compose-id of identiteit"
+        text, final = self.req({"_task": "mail", "_unlock": "loading%d" % int(time.time()), "_framed": "1"}, {
+            "_token": self.token, "_task": "mail", "_action": "send", "_id": cid.group(1),
+            "_from": ident.group(1), "_to": to, "_cc": "", "_bcc": "", "_replyto": "", "_followupto": "",
+            "_subject": subject, "editorSelector": "plain", "_priority": "0", "_store_target": "Sent",
+            "_draft_saveid": "", "_draft": "", "_is_html": "0", "_framed": "1", "_message": body})
+        if "sent_successfully" not in text:
+            err = re.findall(r'display_message\(([^)]{0,300})', text)
+            raise AssertionError("Roundcube meldt geen verzending: %s" % err[:3])
+
+    def sieve_raw(self, script):
+        self.req({"_task": "settings", "_action": "plugin.managesieve"})
+        text, _ = self.req({"_task": "settings", "_action": "plugin.managesieve-saveraw"}, {
+            "_token": self.token, "_set": "roundcube", "rawsetcontent": script, "_framed": "1"})
+        if "filtersaveerror" in text or "sieve_errors" in text:
+            raise AssertionError("Sieve-script geweigerd: %s" % re.findall(r'sieve_errors[^;]{0,300}', text))
+        text, _ = self.req({"_task": "settings", "_action": "plugin.managesieve-action", "_remote": "1"}, {
+            "_token": self.token, "_act": "setact", "_set": "roundcube", "_remote": "1"}, ajax=True)
+        if "activateerror" in text:
+            raise AssertionError("activeren van de filterset mislukt")
+
+
+# ---------------------------------------------------------------------------
+
+def maildir_files(user):
+    res = {}
+    for sub in ("new", "cur"):
+        d = os.path.join(MAILHOME, user, "Maildir", sub)
+        if os.path.isdir(d):
+            for n in os.listdir(d):
+                res[n.split(":")[0]] = os.path.join(d, n)
+    return res
+
+
+@flow("exim-lmtp", "Ontvangst via Exim (SMTP poort 25), LMTP-aflevering en Maildir met compressie")
+def f_receive():
+    before = maildir_files("alice")
+    subj = "EXIM-LMTP %s" % TAG
+    smtp_send("alice@example.test", subj, body="Te comprimeren inhoud. " * 400 + "\r\n")
+    hdr = find("alice", subj)
+    assert hdr, "bericht niet afgeleverd"
+    m = re.search(r'with \S+ \(Exim ([0-9.]+)\)', hdr)
+    assert m, "geen Exim-Received-regel"
+    new = [p for k, p in maildir_files("alice").items() if k not in before]
+    assert new, "geen nieuw bestand in de Maildir van alice"
+    plain = []
+    for p in new:
+        with open(p, "rb") as f:
+            if f.read(4) != ZSTD_MAGIC:
+                plain.append(os.path.basename(p))
+    assert not plain, "niet gecomprimeerd opgeslagen: %s" % plain
+    return "afgeleverd; Received door Exim %s; %d nieuw(e) Maildir-bestand(en), zstd-gecomprimeerd" % (
+        m.group(1), len(new))
+
+
+@flow("imap-pop3", "Lezen via IMAP en POP3")
+def f_read():
+    subj = "LEZEN %s" % TAG
+    smtp_send("alice@example.test", subj, body="regel 1\r\nregel 2\r\n")
+    assert find("alice", subj), "niet via IMAP gevonden"
+    p = poplib.POP3_SSL("127.0.0.1", 995, context=CTX)
+    p.user("alice@example.test")
+    p.pass_(PW["alice"])
+    n, size = p.stat()
+    found = False
+    for i in range(n, max(0, n - 10), -1):
+        lines = p.top(i, 0)[1]
+        if any(subj.encode() in l for l in lines):
+            found = True
+            break
+    p.quit()
+    assert found, "niet via POP3 gevonden"
+    return "IMAP en POP3 (%d berichten in de POP3-inbox)" % n
+
+
+@flow("roundcube-login", "Roundcube: inloggen (IMAP via Dovecot)")
+def f_rc_login():
+    rc = Roundcube()
+    final = rc.login("alice")
+    return "ingelogd (%s)" % final.split("?", 1)[-1][:60]
+
+
+@flow("roundcube-verzenden", "Roundcube: versturen via Exim (SMTP-authenticatie) naar een andere mailbox")
+def f_rc_send():
+    rc = Roundcube()
+    rc.login("alice")
+    subj = "ROUNDCUBE %s" % TAG
+    rc.send("bob@example.test", subj, "Verzonden via Roundcube in de test-VM.")
+    hdr = find("bob", subj)
+    assert hdr, "niet aangekomen bij bob"
+    sent = find("alice", subj, mailbox="Sent", timeout=10)
+    return "aangekomen bij bob%s" % ("; kopie in Verzonden" if sent else " (geen kopie in Sent gevonden)")
+
+
+SIEVE = """require ["fileinto", "mailbox", "copy"];
+if header :contains "subject" "SIEVE-TEST" { fileinto :create "Gefilterd"; stop; }
+if header :contains "subject" "REDIRECT-TEST" { redirect :copy "bob@example.test"; }
+"""
+
+
+@flow("roundcube-sieve", "Roundcube: Sieve-filter aanmaken (managesieve) en toepassen bij aflevering")
+def f_rc_sieve():
+    rc = Roundcube()
+    rc.login("alice")
+    rc.sieve_raw(SIEVE)
+    rcode, out = sh(["doveadm", "sieve", "list", "-u", "alice@example.test"])
+    assert "roundcube ACTIVE" in out, "filterset niet actief: %s" % out
+    subj = "SIEVE-TEST %s" % TAG
+    smtp_send("alice@example.test", subj)
+    assert find("alice", subj, mailbox="Gefilterd"), "niet in map Gefilterd"
+    assert not find("alice", subj, timeout=3), "ook in INBOX: filter niet toegepast"
+    return "filterset actief via Roundcube; bericht in 'Gefilterd'"
+
+
+@flow("doorsturen", "Doorsturen: DirectAdmin-forwarder (Exim) en Sieve-redirect (Dovecot -> Exim)")
+def f_forward():
+    subj = "FORWARDER %s" % TAG
+    smtp_send("doorstuur@example.test", subj)
+    assert find("bob", subj), "forwarder doorstuur@ -> bob werkt niet"
+    subj2 = "REDIRECT-TEST %s" % TAG
+    smtp_send("alice@example.test", subj2)
+    assert find("alice", subj2), "origineel niet bij alice"
+    assert find("bob", subj2), "Sieve-redirect naar bob werkt niet"
+    return "forwarder en Sieve-redirect (:copy) afgeleverd"
+
+
+def exim_mainlog():
+    rc, path = sh(["/usr/sbin/exim", "-bP", "-n", "log_file_path"])
+    base = (path.strip().split(":")[0] or "/var/spool/exim/log/%slog")
+    return base.replace("%s", "main").replace("%D", time.strftime("%Y%m%d"))
+
+
+def log_size(p):
+    try:
+        return os.path.getsize(p)
+    except OSError:
+        return 0
+
+
+def log_since(p, offset):
+    try:
+        with open(p, "rb") as f:
+            f.seek(offset)
+            return f.read().decode("utf-8", "replace")
+    except (IOError, OSError):
+        return ""
+
+
+@flow("quota", "Quota: overschrijding wordt via LMTP geweigerd en niet opgeslagen")
+def f_quota():
+    # quota_storage_grace (Dovecot-standaard) laat één bericht over de grens
+    # toe zolang de mailbox eronder zat; daarna moet elke aflevering met een
+    # permanente fout worden geweigerd. Exim stuurt dan een bounce.
+    log = exim_mainlog()
+    off = log_size(log)
+    subjs = ["QUOTA-%d %s" % (i, TAG) for i in (1, 2)]
+    for subj in subjs:
+        smtp_send("quotauser@example.test", subj, size=200000)
+        time.sleep(4)
+    hits = []
+    end = time.time() + 45
+    while time.time() < end:
+        hits = [l for l in log_since(log, off).splitlines()
+                if "quotauser" in l and " ** " in l and re.search(r'(?i)quota|552|452|full', l)]
+        if hits:
+            break
+        time.sleep(1.5)
+    assert hits, "geen permanente quotaweigering van LMTP in de Exim-log:\n%s" % log_since(log, off)[-1500:]
+    assert not find("quotauser", subjs[-1], timeout=5), "tweede bericht boven de quota toch opgeslagen"
+    first = "eerste bericht binnen de marge opgeslagen" if find("quotauser", subjs[0], timeout=3) \
+        else "eerste bericht ook geweigerd (mailbox was al vol)"
+    return "%s; geweigerd: %s" % (first, hits[-1][-160:])
+
+
+@flow("herstart", "Herstarts van Dovecot en Exim; daarna weer aflevering")
+def f_restart():
+    for svc in ("dovecot", "exim"):
+        rc, out = sh(["systemctl", "restart", svc])
+        assert rc == 0, "herstart %s: %s" % (svc, out)
+    time.sleep(3)
+    subj = "HERSTART %s" % TAG
+    smtp_send("bob@example.test", subj)
+    assert find("bob", subj), "geen aflevering na herstart"
+    return "dovecot en exim herstart; aflevering werkt"
+
+
+@flow("wachtrij", "Dovecot tijdelijk uit: Exim houdt het bericht vast en levert na herstel af")
+def f_queue():
+    sh(["systemctl", "stop", "dovecot"])
+    try:
+        subj = "WACHTRIJ %s" % TAG
+        smtp_send("bob@example.test", subj)
+        time.sleep(4)
+        ids = queue_ids(subj)
+        assert ids, "bericht niet in de Exim-wachtrij"
+    finally:
+        rc, out = sh(["systemctl", "start", "dovecot"])
+    for _ in range(40):
+        if os.path.exists("/var/run/dovecot/lmtp"):
+            break
+        time.sleep(0.5)
+    sh(["/usr/sbin/exim", "-qff"], timeout=180)
+    assert find("bob", subj, timeout=60), "na herstel niet afgeleverd"
+    assert not queue_ids(subj), "bericht staat nog in de wachtrij"
+    return "uitgesteld tijdens de storing (%s), na herstel en wachtrijronde afgeleverd" % ids[0]
+
+
+def run(label, out):
+    global TAG
+    os.makedirs(out, exist_ok=True)
+    TAG = "%s-%d" % (label, int(time.time()))
+    del RESULTS[:]
+    rc, v = sh(["dovecot", "--version"])
+    rc, e = sh(["/usr/sbin/exim", "-bV"])
+    ev = re.search(r'Exim version (\S+)', e)
+    for f in FLOWS:
+        f()
+    res = {"label": label, "dovecot": v.strip(), "exim": ev.group(1) if ev else None, "stromen": list(RESULTS),
+           "ok": bool(RESULTS) and all(r["status"] == "PASS" for r in RESULTS)}
+    with open(os.path.join(out, "mailstromen-%s.json" % label), "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1, ensure_ascii=False)
+    print("%s: %d/%d stromen geslaagd (Dovecot %s)" % (label, sum(1 for r in RESULTS if r["status"] == "PASS"),
+                                                       len(RESULTS), v.strip()), flush=True)
+    return res
+
+
+if __name__ == "__main__":
+    sys.exit(0 if run(sys.argv[1], sys.argv[2])["ok"] else 1)

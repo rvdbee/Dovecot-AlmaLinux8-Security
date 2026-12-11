@@ -1,0 +1,15 @@
+# Beoordeelde gitleaks-meldingen die geen geheim zijn (vals-positief).
+# Vorm: commit:bestand:regel-id:regelnummer. Alleen precies deze regels in
+# precies deze commits worden overgeslagen; een nieuwe of gewijzigde regel
+# geeft weer een melding en moet opnieuw beoordeeld worden.
+
+# security/cves.json: gitleaks ziet de JSON-sleutel "blootstelling_da01" als
+# waarde na een omschrijving met "API", "auth" of "escaping". Geen geheim.
+30b6b17f968c37fb6189d11d7788668ef2e20baa:security/cves.json:generic-api-key:147
+30b6b17f968c37fb6189d11d7788668ef2e20baa:security/cves.json:generic-api-key:162
+30b6b17f968c37fb6189d11d7788668ef2e20baa:security/cves.json:generic-api-key:400
+
+# sources/upstream.env: vingerafdruk en SHA-512 van de openbare
+# ondertekeningssleutel van Dovecot. Openbare gegevens, geen geheim.
+544fa690d7eec077959af8023e532c151cd549f6:sources/upstream.env:generic-api-key:18
+544fa690d7eec077959af8023e532c151cd549f6:sources/upstream.env:generic-api-key:19

@@ -74,7 +74,7 @@ users:
     ssh_authorized_keys:
       - $(cat "$VM_W/id.pub")
 EOC
-  printf 'instance-id: da8-test-1\nlocal-hostname: mailtest\n' > "$VM_W/meta-data"
+  printf 'instance-id: da8-test-1\nlocal-hostname: %s\n' "${VM_HOSTNAME:-mailtest}" > "$VM_W/meta-data"
   cloud-localds "$VM_W/seed.iso" "$VM_W/user-data" "$VM_W/meta-data"
   # Netwerk: alleen uitgaand (pakketten) en SSH via 127.0.0.1 van de runner.
   qemu-system-x86_64 -enable-kvm -cpu host -smp "$cpus" -m "$mem" -display none \

@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Draait als root IN de test-VM, na provision.sh. Installeert de rest van een
+# DirectAdmin-mailserver met echte onderdelen:
+#   - Exim 4.100.3 uit de officiële, ondertekende bron, gebouwd met de
+#     Makefile van DirectAdmin en met DirectAdmins exim.conf, exim.pl,
+#     system_filter en strings (uit het officiële DirectAdmin-pakket);
+#   - MariaDB en PHP (php-fpm) met Apache uit de officiële AlmaLinux 8-repo's;
+#   - Roundcube 1.7.7 (officiële, ondertekende release) met de
+#     DirectAdmin-configuratie en de plugins password, archive, zipdownload
+#     en managesieve.
+# Afwijkingen van een echte DirectAdmin-server worden in
+# /opt/da8/out-mailstack/afwijkingen.txt vastgelegd.
+set -euo pipefail
+R=/opt/da8/repo; IN=/opt/da8/in; DA="$IN/da/configure"
+. "$R/scripts/lib/annotate.sh"
+. "$R/scripts/lib/dnf.sh"
+. "$R/tests/vm/versions.env"
+O=/opt/da8/out-mailstack; mkdir -p "$O"
+DEV="$O/afwijkingen.txt"; : > "$DEV"
+dev() { echo "- $*" >> "$DEV"; echo "AFWIJKING: $*"; }
+CURL=(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 --retry-delay 5 --max-time 600)
+export LC_ALL=C
+W=/opt/da8/build; mkdir -p "$W"
+
+verify_sig() {  # verify_sig <bestand> <handtekening> <sleutelbestand> <verwachte sleutel-ID (lang)>
+  local k; k="$(mktemp -d)"
+  gpg --homedir "$k" --batch --quiet --import "$3" 2>/dev/null
+  gpg --homedir "$k" --batch --status-fd 1 --verify "$2" "$1" 2>/dev/null > "$k/status" || true
+  if ! grep -q "^\[GNUPG:\] VALIDSIG .*$4" "$k/status" && ! grep -q "^\[GNUPG:\] GOODSIG $4" "$k/status"; then
+    cat "$k/status"; echo "::error::handtekening van $(basename "$1") ongeldig of niet van $4"; return 1
+  fi
+  echo "handtekening OK: $(grep '^\[GNUPG:\] VALIDSIG' "$k/status" | awk '{print $3}') ($(basename "$1"))"
+}
+
+echo "::group::Exim ${EXIM_VERSION}: bron ophalen en controleren"
+dnf_check_gpg
+dnf_install gcc make perl-devel perl-ExtUtils-Embed pcre2-devel openssl-devel libdb-devel gnupg2 xz bzip2 \
+  pam-devel libidn2-devel sqlite-devel openldap-devel cyrus-sasl-devel
+T="exim-${EXIM_VERSION}.tar.xz"
+got=0
+for u in $EXIM_URLS; do
+  if "${CURL[@]}" -o "$W/$T" "$u/$T" && "${CURL[@]}" -o "$W/$T.asc" "$u/$T.asc"; then got=1; break; fi
+done
+[ "$got" = 1 ] || { echo "::error::Exim-bron niet gevonden"; exit 1; }
+echo "$EXIM_SHA256  $W/$T" | sha256sum -c --quiet - || { echo "::error::SHA-256 van $T wijkt af"; exit 1; }
+"${CURL[@]}" -o "$W/exim-keyring.asc" "$EXIM_KEYRING_URL"
+verify_sig "$W/$T" "$W/$T.asc" "$W/exim-keyring.asc" "$EXIM_SIGNER"
+rm -rf "$W/exim-${EXIM_VERSION}"; tar -xJf "$W/$T" -C "$W"
+echo "::endgroup::"
+
+echo "::group::Exim bouwen met de Makefile van DirectAdmin"
+cd "$W/exim-${EXIM_VERSION}"
+cp "$DA/exim/Makefile" Local/Makefile
+echo "Ingeschakelde onderdelen volgens de DirectAdmin-Makefile (alleen namen):"
+grep -oE '^(SUPPORT|LOOKUP|AUTH|EXPERIMENTAL|ROUTER|TRANSPORT|EXIM_PERL|USE_[A-Z]+|DISABLE)[A-Z0-9_]*' Local/Makefile \
+  | sort -u | tr '\n' ' '; echo
+# DirectAdmin bouwt een eigen OpenSSL in /usr/local/openssl als die er is;
+# in de test-VM de OpenSSL van AlmaLinux (zoals CustomBuild zonder eigen OpenSSL).
+if [ ! -d /usr/local/openssl/lib ]; then
+  sed -i 's#^TLS_LIBS=.*#TLS_LIBS=-lssl -lcrypto#; s#^TLS_INCLUDE=.*#TLS_INCLUDE=#' Local/Makefile
+  dev "Exim gelinkt tegen de OpenSSL van AlmaLinux 8 (geen /usr/local/openssl)"
+fi
+if grep -qE '^SUPPORT_SPF=yes' Local/Makefile && ! rpm -q libspf2-devel >/dev/null 2>&1; then
+  sed -i 's/^SUPPORT_SPF=yes/# SUPPORT_SPF=yes (test-VM: libspf2 niet in de officiële repo'"'"'s)/' Local/Makefile
+  sed -i '/-lspf2/s/^/# /' Local/Makefile
+  dev "Exim zonder SPF-ondersteuning (libspf2 staat niet in de officiële AlmaLinux 8-repo's)"
+fi
+grep -qE '^EXIM_PERL=' Local/Makefile || { echo "EXIM_PERL=perl.o" >> Local/Makefile; dev "EXIM_PERL toegevoegd (nodig voor exim.pl)"; }
+if ! make -j"$(nproc)" > "$O/exim-build.log" 2>&1; then
+  tail -60 "$O/exim-build.log"; echo "::error::Exim-build mislukt"; exit 1
+fi
+make install > "$O/exim-install.log" 2>&1 || { tail -40 "$O/exim-install.log"; exit 1; }
+cd /
+ln -sf /usr/sbin/exim /usr/sbin/sendmail
+/usr/sbin/exim -bV -C /dev/null 2>&1 | head -20 | tee "$O/exim-bV.txt" || true
+echo "::endgroup::"
+
+echo "::group::Exim-configuratie van DirectAdmin"
+for f in exim.conf exim.pl exim.strings.conf system_filter.exim exim.dkim.conf; do
+  [ -f "$DA/exim/$f" ] && install -m 644 "$DA/exim/$f" "/etc/$f"
+done
+chmod 755 /etc/exim.pl
+# Door DirectAdmin gegenereerd (niet in het pakket): alleen opties die
+# exim.conf zelf niet zet, met de waarden die DirectAdmin standaard gebruikt.
+if grep -q 'exim.variables.conf' /etc/exim.conf; then
+  : > /etc/exim.variables.conf
+  for kv in "daemon_smtp_ports=25 : 465 : 587" "tls_on_connect_ports=465" "message_size_limit=50M"; do
+    k="${kv%%=*}"
+    grep -qE "^\s*$k\s*=" /etc/exim.conf || echo "$k = ${kv#*=}" >> /etc/exim.variables.conf
+  done
+  dev "exim.variables.conf door de test aangemaakt (DirectAdmin genereert dit bestand): $(tr '\n' ';' < /etc/exim.variables.conf)"
+fi
+# Alle bestanden onder /etc/virtual waar exim.conf naar verwijst: aanmaken
+# (leeg) als ze ontbreken, ook per domein, zoals DirectAdmin dat doet.
+/usr/libexec/platform-python -I - <<'PY'
+import os, re
+conf = open("/etc/exim.conf", encoding="utf-8", errors="replace").read()
+for inc in re.findall(r'(?m)^\s*\.include(?:_if_exists)?\s+(\S+)', conf):
+    if os.path.exists(inc):
+        conf += open(inc, encoding="utf-8", errors="replace").read()
+import pwd
+domains = [l.strip() for l in open("/etc/virtual/domains") if l.strip()]
+mail = pwd.getpwnam("mail")
+made = []
+for raw in sorted(set(re.findall(r'/etc/virtual/[A-Za-z0-9_.${}/-]+', conf))):
+    # alleen het pad zelf: ${domain} behouden, afkappen bij de eerste
+    # overige expansie ({, }, $)
+    p = raw.replace("${domain}", "\0").replace("$domain", "\0")
+    p = re.split(r'[{}$]', p)[0].replace("\0", "${domain}")
+    cands = [p.replace("${domain}", d) for d in domains] if "${domain}" in p else [p]
+    for c in cands:
+        if c.endswith("/") or os.path.exists(c) or not os.path.isdir(os.path.dirname(os.path.dirname(c)) or "/"):
+            continue
+        os.makedirs(os.path.dirname(c), exist_ok=True)
+        open(c, "a").close()
+        os.chown(c, mail.pw_uid, mail.pw_gid)
+        os.chmod(c, 0o644)
+        made.append(c)
+print("aangemaakt (leeg): %d bestanden onder /etc/virtual" % len(made))
+PY
+# Doorsturen (DirectAdmin-forwarder) en een systeemgebruiker als afzender.
+echo "doorstuur: bob@example.test" >> /etc/virtual/example.test/aliases
+mkdir -p /var/spool/exim /var/log/exim; chown mail:mail /var/spool/exim /var/log/exim
+[ -f /etc/exim.cert ] && chown mail:mail /etc/exim.cert /etc/exim.key
+if ! /usr/sbin/exim -bV > "$O/exim-config-check.txt" 2>&1; then
+  cat "$O/exim-config-check.txt"; echo "::error::Exim weigert de DirectAdmin-configuratie"; exit 1
+fi
+head -12 "$O/exim-config-check.txt"
+install -m 644 "$DA/systemd/exim.service" /etc/systemd/system/exim.service
+systemctl daemon-reload
+systemctl enable --now exim
+sleep 2
+systemctl --no-pager status exim | head -5
+ss -ltnp | grep -E ':(25|465|587)\b' || { journalctl -u exim --no-pager | tail -30; echo "::error::Exim luistert niet"; exit 1; }
+echo "::endgroup::"
+
+echo "::group::MariaDB, PHP en Apache (officiële AlmaLinux 8-repo's)"
+dnf -y -q module reset php mariadb > /dev/null 2>&1 || true
+if dnf -y -q module enable mariadb:10.11 > /dev/null 2>&1; then echo "MariaDB 10.11 (module)"; else
+  dev "MariaDB-module 10.11 niet beschikbaar; standaardversie van AlmaLinux 8 gebruikt"; fi
+dnf -y -q module enable php:8.2 > /dev/null
+dev "PHP 8.2 uit AppStream in plaats van de door CustomBuild gebouwde PHP 8.4 (Roundcube 1.7 ondersteunt beide)"
+dev "Apache met php-fpm uit AppStream in plaats van de door CustomBuild gebouwde webserver"
+dnf_install mariadb-server httpd php-fpm php-cli php-mbstring php-intl php-xml php-mysqlnd php-pdo php-gd php-process \
+  php-opcache php-ldap
+dnf -y -q install php-pecl-zip > /dev/null 2>&1 || dev "php-pecl-zip niet beschikbaar; zipdownload-plugin zonder ZIP"
+systemctl enable --now mariadb php-fpm > /dev/null
+echo "::endgroup::"
+
+echo "::group::Roundcube ${ROUNDCUBE_VERSION}"
+"${CURL[@]}" -o "$W/rc.tar.gz" "$ROUNDCUBE_URL"
+"${CURL[@]}" -o "$W/rc.tar.gz.asc" "$ROUNDCUBE_URL.asc"
+"${CURL[@]}" -o "$W/rc-key.asc" "$ROUNDCUBE_KEY_URL"
+echo "$ROUNDCUBE_SHA256  $W/rc.tar.gz" | sha256sum -c --quiet - || { echo "::error::SHA-256 van Roundcube wijkt af"; exit 1; }
+verify_sig "$W/rc.tar.gz" "$W/rc.tar.gz.asc" "$W/rc-key.asc" "$ROUNDCUBE_SIGNER"
+rm -rf /var/www/html/roundcube; mkdir -p /var/www/html/roundcube
+tar -xzf "$W/rc.tar.gz" -C /var/www/html/roundcube --strip-components=1
+RCPW="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+mysql -e "CREATE DATABASE roundcube CHARACTER SET utf8mb4; CREATE USER 'roundcube'@'localhost' IDENTIFIED BY '$RCPW';
+          GRANT ALL ON roundcube.* TO 'roundcube'@'localhost';"
+mysql roundcube < /var/www/html/roundcube/SQL/mysql.initial.sql
+C=/var/www/html/roundcube/config/config.inc.php
+cp "$DA/roundcube/config.inc.php" "$C"
+DES="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+cat >> "$C" <<EOF
+
+// --- Alleen de geïsoleerde test-VM (synthetisch) ---
+\$config['db_dsnw'] = 'mysql://roundcube:${RCPW}@localhost/roundcube';
+\$config['des_key'] = '${DES}';
+\$config['plugins'] = array_values(array_unique(array_merge((array) (\$config['plugins'] ?? []), ['managesieve'])));
+\$config['managesieve_host'] = 'localhost';
+\$config['managesieve_raw_editor'] = true;
+\$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+\$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+\$config['managesieve_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+\$config['log_driver'] = 'file';
+\$config['log_dir'] = '/var/log/roundcube/';
+\$config['temp_dir'] = '/var/www/tmp/roundcube/';
+\$config['enable_installer'] = false;
+EOF
+dev "Roundcube-configuratie: DirectAdmin-config.inc.php plus testwaarden (database, des_key, managesieve, geen certificaatcontrole voor de test-CA)"
+mkdir -p /var/log/roundcube /var/www/tmp/roundcube
+chown -R apache:apache /var/log/roundcube /var/www/tmp/roundcube /var/www/html/roundcube/temp /var/www/html/roundcube/logs
+for p in password archive zipdownload managesieve; do
+  if [ -f "/var/www/html/roundcube/plugins/$p/config.inc.php.dist" ] && [ ! -f "/var/www/html/roundcube/plugins/$p/config.inc.php" ]; then
+    cp "/var/www/html/roundcube/plugins/$p/config.inc.php.dist" "/var/www/html/roundcube/plugins/$p/config.inc.php"
+  fi
+done
+php -l "$C" > /dev/null
+systemctl enable --now httpd > /dev/null
+sleep 1
+curl -fsS -o /dev/null -w 'Roundcube HTTP %{http_code}\n' http://127.0.0.1/roundcube/
+grep -o "RCMAIL_VERSION', '[^']*'" /var/www/html/roundcube/program/include/iniset.php
+echo "::endgroup::"
+
+{ echo "exim: $(/usr/sbin/exim -bV 2>/dev/null | head -1)"
+  echo "php: $(php -r 'echo PHP_VERSION;')"
+  echo "mariadb: $(mysql -V)"
+  echo "httpd: $(httpd -v | head -1)"
+  echo "roundcube: $(grep -o "RCMAIL_VERSION', '[^']*'" /var/www/html/roundcube/program/include/iniset.php)"
+} > "$O/versies.txt"
+cat "$O/versies.txt"
+echo "Afwijkingen van een DirectAdmin-server:"; cat "$DEV"
