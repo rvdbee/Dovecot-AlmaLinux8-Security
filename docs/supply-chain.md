@@ -73,7 +73,10 @@ gedownload artifact daartegen te controleren is.
 ### Ondertekende attestaties
 
 De job *Artifact-attestatie* maakt met `actions/attest-build-provenance` een
-door Sigstore ondertekende SLSA-attestatie van elk bestand in `SHA256SUMS`.
+door Sigstore ondertekende SLSA-attestatie van de op te leveren bestanden:
+het installatie-artifact, de twee CustomBuild-bronpakketten, de SBOM en
+`provenance.intoto.json`. De losse rapporten in `reports/` zitten ook in het
+installatie-artifact en vallen daarmee onder dezelfde attestatie.
 De eigenaar heeft op 11 december 2026 besloten de repository openbaar te
 maken. Zolang de repository openbaar is, draait deze job automatisch bij
 builds van `main` en bij handmatige runs, niet bij pull requests. De
