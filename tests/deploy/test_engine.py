@@ -420,6 +420,29 @@ class InstallGuardTests(unittest.TestCase):
         self.assertEqual(path, "/")
         self.assertGreater(inodes, 0)
 
+    def test_lock_own_process(self):
+        """De preflight binnen een installatie mag de eigen vergrendeling niet
+        als 'andere installatie bezig' zien; een ander proces wel."""
+        from da8 import common
+        d = tempfile.mkdtemp()
+        orig = common.LOCK_FILE
+        common.LOCK_FILE = os.path.join(d, "da8.lock")
+        try:
+            self.assertFalse(common.lock_held())
+            with common.Lock():
+                self.assertFalse(common.lock_held())
+                code = ("import sys; sys.path.insert(0, sys.argv[1]); from da8 import common; "
+                        "common.LOCK_FILE = sys.argv[2]; sys.exit(0 if common.lock_held() else 1)")
+                pkg = os.path.dirname(os.path.dirname(os.path.abspath(common.__file__)))
+                rc = subprocess.call([sys.executable, "-I", "-B", "-c", code, pkg, common.LOCK_FILE])
+                self.assertEqual(rc, 0, "een ander proces moet de vergrendeling zien")
+                with self.assertRaises(Abort):
+                    common.Lock().__enter__()
+            self.assertFalse(common.lock_held())
+        finally:
+            common.LOCK_FILE = orig
+            shutil.rmtree(d)
+
     def test_unexpected_error_is_critical(self):
         from da8 import cli
         from da8.common import EXIT_CRITICAL

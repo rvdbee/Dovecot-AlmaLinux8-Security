@@ -370,6 +370,8 @@ def state_event(state, event, **kw):
 class Lock(object):
     """Exclusieve vergrendeling voor installatie en rollback."""
 
+    held_here = False  # dit proces heeft de vergrendeling (zie lock_held)
+
     def __init__(self):
         self.fd = None
 
@@ -383,17 +385,24 @@ class Lock(object):
             if e.errno in (errno.EAGAIN, errno.EACCES):
                 raise Abort("Een andere installatie of rollback is bezig (%s is vergrendeld)." % LOCK_FILE)
             raise
+        Lock.held_here = True
         return self
 
     def __exit__(self, *a):
         if self.fd is not None:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
             os.close(self.fd)
+            self.fd = None
+        Lock.held_here = False
         return False
 
 
 def lock_held():
-    """Alleen-lezen controle of een installatie/rollback bezig is."""
+    """Alleen-lezen controle of een ANDER proces een installatie of rollback
+    uitvoert. De preflight binnen een installatie draait terwijl dit proces
+    de vergrendeling zelf heeft; dat telt niet."""
+    if Lock.held_here:
+        return False
     if not os.path.exists(LOCK_FILE):
         return False
     try:

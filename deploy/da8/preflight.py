@@ -204,10 +204,23 @@ def run_preflight(art=None, sanitizer=None):
     if art:
         only_live = sorted(set(live_mods) - set(art_mods))
         facts["modules_alleen_op_server"] = only_live
+        # doveadm laadt alle plugins in zijn map automatisch. De gepatchte
+        # build heeft een andere struct-indeling dan de huidige (ABI-rapport),
+        # terwijl de ABI-versie gelijk is: Dovecot zou zo'n oude plugin zonder
+        # klagen laden.
+        auto = [m for m in only_live if m.startswith("doveadm/")]
+        rest = [m for m in only_live if m not in auto]
+        det = []
+        if auto:
+            det.append("automatisch geladen door doveadm, gebouwd tegen de huidige build terwijl de gepatchte build "
+                       "een andere struct-indeling heeft (zie het ABI-rapport); eerst verwijderen of vervangen:")
+            det += auto[:20]
+        if rest:
+            det.append("blijven ongewijzigd staan en worden alleen geladen als de configuratie ze noemt; gebouwd "
+                       "tegen de huidige build (zie het ABI-rapport):")
+            det += rest[:30]
         rep.add("modules", "Modules op de server die niet in het artifact zitten",
-                WARN if only_live else PASS,
-                (["blijven ongewijzigd staan na installatie; gebouwd tegen de huidige build (zie ABI-rapport):"]
-                 + only_live[:30]) if only_live else "geen")
+                FAIL if auto else (WARN if rest else PASS), det or "geen")
     fts_conf = os.path.exists("/etc/dovecot/conf.d/90-fts-xapian.conf")
     fts_active = any(n.startswith("fts") for n in plugins)
     fts_opt = opts.get("dovecot_fts") == "yes"

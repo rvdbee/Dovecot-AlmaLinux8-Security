@@ -116,10 +116,25 @@ if [ ! -d /usr/local/openssl/lib ]; then
 fi
 if grep -qE '^SUPPORT_SPF=yes' Local/Makefile && ! rpm -q libspf2-devel >/dev/null 2>&1; then
   sed -i 's/^SUPPORT_SPF=yes/# SUPPORT_SPF=yes (test-VM: libspf2 niet in de officiële repo'"'"'s)/' Local/Makefile
-  sed -i '/-lspf2/s/^/# /' Local/Makefile
+  sed -i -E 's/[[:space:]]*-lspf2\b//g' Local/Makefile
   dev "Exim zonder SPF-ondersteuning (libspf2 staat niet in de officiële AlmaLinux 8-repo's)"
 fi
 grep -qE '^EXIM_PERL=' Local/Makefile || { echo "EXIM_PERL=perl.o" >> Local/Makefile; dev "EXIM_PERL toegevoegd (nodig voor exim.pl)"; }
+# De Perl-linkopties van AlmaLinux 8 (ExtUtils::Embed ldopts met
+# redhat-hardened-ld) linken exim als PIE; dan moeten alle objecten
+# positie-onafhankelijk zijn.
+if perl -MExtUtils::Embed -e ldopts 2>/dev/null | grep -q 'redhat-hardened-ld'; then
+  if grep -qE '^CFLAGS[[:space:]]*=' Local/Makefile; then
+    if ! grep -E '^CFLAGS[[:space:]]*=' Local/Makefile | grep -qE -- '-f(PIC|PIE)'; then
+      sed -i -E 's/^(CFLAGS[[:space:]]*=.*)$/\1 -fPIE/' Local/Makefile
+      dev "CFLAGS aangevuld met -fPIE (de Perl-linkopties van AlmaLinux 8 maken van exim een PIE)"
+    fi
+  else
+    base="$(grep -hE '^CFLAGS[[:space:]]*=' OS/Makefile-Linux OS/Makefile-Default 2>/dev/null | head -1)"
+    echo "${base:-CFLAGS=-O} -fPIE" >> Local/Makefile
+    dev "CFLAGS met -fPIE toegevoegd (de Perl-linkopties van AlmaLinux 8 maken van exim een PIE)"
+  fi
+fi
 if ! make -j"$(nproc)" > "$O/exim-build.log" 2>&1; then
   tail -60 "$O/exim-build.log"; echo "::error::Exim-build mislukt"; exit 1
 fi

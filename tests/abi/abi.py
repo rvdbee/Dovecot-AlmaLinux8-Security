@@ -19,7 +19,48 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-ABI_RE = re.compile(rb'[0-9]+\.[0-9]+\.ABIv[0-9]+\([^)]*\)')
+# Dovecot 2.4: "2.4.ABIv1" (2.3 voegde nog "(2.3.x)" toe).
+ABI_RE = re.compile(rb'[0-9]+\.[0-9]+\.ABIv[0-9]+(?:\([^)]*\))?')
+TYPE_RE = re.compile(r"'((?:struct|union|enum) [A-Za-z_][A-Za-z0-9_]*)'")
+
+
+def struct_changes(text):
+    """Per type (struct/union/enum) de gewijzigde grootte, verschoven leden
+    en toegevoegde of verwijderde leden, uit de uitvoer van abidiff."""
+    res, ctx, mode = {}, [], None
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        ind = len(raw) - len(raw.lstrip())
+        line = raw.strip()
+        while ctx and ctx[-1][0] >= ind:
+            ctx.pop()
+        if mode and ind <= mode[1]:
+            mode = None
+        m = TYPE_RE.search(line)
+        if m and line.endswith(":") and not line.startswith("'"):
+            ctx.append((ind, m.group(1)))
+            continue
+        if not ctx:
+            continue
+        cur = ctx[-1][1]
+        if mode and line.startswith("'"):
+            res.setdefault(cur, set()).add(("lid toegevoegd: " if mode[0] == "ins" else "lid verwijderd: ") +
+                                           line.split("', at offset")[0].strip("'"))
+            continue
+        mm = re.match(r"\d+ data members? (insertion|deletion)s?:", line)
+        if mm:
+            mode = ("ins" if mm.group(1) == "insertion" else "del", ind)
+            continue
+        if re.search(r"type size changed from \d+ to \d+", line):
+            res.setdefault(cur, set()).add(re.sub(r"type size changed from (\d+) to (\d+) \(in bits\)",
+                                                  lambda x: "grootte %d -> %d bytes" % (int(x.group(1)) // 8,
+                                                                                        int(x.group(2)) // 8), line))
+        elif "offset changed from" in line:
+            res.setdefault(cur, set()).add("verschoven: " + line.split("' offset")[0].strip("'"))
+        elif "type name changed from" in line or "underlying type" in line and "changed" in line:
+            res.setdefault(cur, set()).add(line[:160])
+    return dict((k, sorted(v)) for k, v in res.items())
 
 
 def is_elf_so(p):
@@ -98,7 +139,8 @@ def one(args):
         with open(os.path.join(d, rel.replace("/", "_") + ".txt"), "w", encoding="utf-8") as f:
             f.write(text)
     return {"bestand": rel, "status": status, "exitcode": rc, "dwarf": dwarf, "samenvatting": summary_counts(text),
-            "aandachtspunten": risky[:40], "fragment": text[:3000] if status in ("fout", "incompatibel") else ""}
+            "aandachtspunten": risky[:40], "structuren": struct_changes(text),
+            "fragment": text[:3000] if status in ("fout", "incompatibel") else ""}
 
 
 def cmd_diff(ref, pat, out):
@@ -175,6 +217,19 @@ def cmd_rapport(out):
         det += ["  " + x for x in r["aandachtspunten"][:6]]
     check("Gewijzigde, wel compatibel gemarkeerde ABI (typen, toegevoegde symbolen)",
           "WARNING" if risky else ("INFO" if ch else "PASS"), det or "geen enkele wijziging")
+    structs = {}
+    for r in a["bestanden"]:
+        for t, chg in (r.get("structuren") or {}).items():
+            e = structs.setdefault(t, {"wijzigingen": set(), "bestanden": set()})
+            e["wijzigingen"].update(chg)
+            e["bestanden"].add(os.path.basename(r["bestand"]))
+    layout = sorted(t for t, e in structs.items() if any(w.startswith(("grootte", "lid ", "verschoven"))
+                                                         for w in e["wijzigingen"]))
+    check("Struct-indeling gelijk (belangrijk voor plugins die niet uit deze build komen)",
+          "WARNING" if layout else "PASS",
+          ["%d typen met een andere indeling; plugins van buiten het artifact die tegen de referentie-headers "
+           "zijn gebouwd en deze typen gebruiken, kunnen geheugen verkeerd lezen. Dovecot merkt dat niet: de "
+           "ABI-versie is gelijk." % len(layout)] + layout[:40] if layout else "geen")
     if tests:
         check("Oude plugins (referentiebuild) met de gepatchte bibliotheken: functionele tests",
               "PASS" if not failed and not logm else "FAIL",
@@ -189,7 +244,9 @@ def cmd_rapport(out):
     worst = max((c["status"] for c in checks), key=lambda s: order[s])
     res = {"ok": worst != "FAIL", "oordeel": worst, "controles": checks, "abi": {
         "abi_versie": av, "aantal": len(a["bestanden"]),
-        "per_status": dict((k, [r["bestand"] for r in v]) for k, v in by.items())}}
+        "per_status": dict((k, [r["bestand"] for r in v]) for k, v in by.items()),
+        "structuren": dict((t, {"wijzigingen": sorted(e["wijzigingen"]), "bestanden": sorted(e["bestanden"])})
+                           for t, e in structs.items())}}
     with open(os.path.join(out, "resultaat.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1, ensure_ascii=False)
     icon = {"PASS": "✅", "WARNING": "⚠️", "FAIL": "❌", "INFO": "ℹ️"}
@@ -209,6 +266,15 @@ def cmd_rapport(out):
             L.append("| `%s` | %s | %s |" % (r["bestand"], r["status"], r["samenvatting"]))
     L.append("")
     L.append("%d bestanden zonder enig ABI-verschil." % len(by.get("identiek", [])))
+    if structs:
+        L += ["", "## Gewijzigde typen", "",
+              "Uit de abidiff-uitvoer: typen die via geëxporteerde functies of variabelen zichtbaar zijn en een "
+              "andere indeling hebben. Plugins uit dit artifact zijn tegen de nieuwe indeling gebouwd.", "",
+              "| Type | Wijzigingen | Gezien in |", "|---|---|---|"]
+        for t in sorted(structs):
+            e = structs[t]
+            L.append("| `%s` | %s | %s |" % (t, "<br>".join(sorted(e["wijzigingen"])[:12]).replace("|", "\\|"),
+                                            ", ".join(sorted(e["bestanden"])[:6])))
     L += ["", "Betekenis: 'identiek' = geen verschil in geëxporteerde functies, variabelen of de typen daarvan. "
           "'gewijzigd' = verschil dat abidiff niet als onverenigbaar aanmerkt (bijvoorbeeld een toegevoegde functie); "
           "aandachtspunten (gewijzigde grootte of offset van een structuur) worden afzonderlijk vermeld. "

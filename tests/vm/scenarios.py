@@ -273,43 +273,20 @@ def changed_files_since(marker):
     return [l for l in out.splitlines() if l and l != marker and not NOISE.match(l)]
 
 
-def audit_watch(paths, key):
-    """Kernel-audit (alleen in de test-VM) om te zien welk proces iets wijzigt."""
-    if not shutil.which("auditctl"):
-        return False
-    ok = True
-    for p in paths:
-        ok = sh(["auditctl", "-w", p, "-p", "wa", "-k", key])[0] == 0 and ok
-    return ok
-
-
-def audit_report(paths, key):
-    rc, out = sh(["ausearch", "-k", key, "-i"])
-    for p in paths:
-        sh(["auditctl", "-W", p, "-p", "wa", "-k", key])
-    keep = [l for l in out.splitlines() if l.startswith(("type=SYSCALL", "type=PATH")) and
-            ("comm=" in l or "name=" in l)]
-    return keep[-40:]
-
-
 def sc_preflight(sc):
     marker = os.path.join(WORK, "marker")
     open(marker, "w").close()
     time.sleep(1.1)
     pid = master_pid()
     rep, js = os.path.join(WORK, "preflight.txt"), os.path.join(WORK, "preflight.json")
-    watched = ["/tmp", "/var/tmp", "/etc", "/var/lib/da8-security"]
-    watched = [w for w in watched if os.path.isdir(w)]
-    auditing = audit_watch(watched, "da8-preflight")
     rc, out = script("preflight-da8.sh", "--artifact", ART, "--sha256", SHA, "--report", rep, "--json", js)
-    ch = [c for c in changed_files_since(marker) if not c.startswith(WORK)]
-    if auditing:
-        events = audit_report(watched, "da8-preflight")
-        if ch:
-            log("    audit (welk proces wijzigde iets):")
-            for l in events:
-                log("    | " + l[:400])
-    sc.check(not ch, "geen bestanden gewijzigd buiten het gevraagde rapport: %s" % ch[:10])
+    # Dovecot 2.4 (doveconf, config-dump-full.c) zet de binaire configuratie
+    # in een anoniem bestand: aangemaakt in /tmp en meteen verwijderd. Dan
+    # verandert alleen de tijdstempel van /tmp zelf; een achtergebleven
+    # bestand in /tmp zou hieronder wel als wijziging verschijnen.
+    ch = [c for c in changed_files_since(marker) if not c.startswith(WORK) and c != "/tmp"]
+    sc.check(not ch, "geen bestanden gewijzigd buiten het gevraagde rapport (alleen de tijdstempel van /tmp mag "
+                     "veranderen door het anonieme configuratiebestand van doveconf): %s" % ch[:10])
     sc.check(master_pid() == pid, "Dovecot niet herstart")
     sc.check(rc in (0, 1), "exitcode %d (0 of 1 verwacht; geen blokkerende fout op deze server)" % rc)
     text = out + open(rep, encoding="utf-8").read() + open(js, encoding="utf-8").read()
