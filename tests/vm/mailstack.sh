@@ -218,6 +218,57 @@ for raw in sorted(paths):
         made.append(c)
 print("aangemaakt (leeg): %d bestanden en mappen onder /etc/virtual" % len(made))
 PY
+# Benoemde lijsten (+naam) die exim.conf gebruikt maar niet zelf definieert,
+# maakt DirectAdmin aan in exim.variables.conf. Exim merkt een ontbrekende
+# lijst pas bij gebruik (451 bij RCPT). Alleen de namen worden gelogd; de
+# test definieert ze: lijsten met 'relay' in de naam alleen localhost, de
+# rest leeg.
+if [ -f /etc/exim.variables.conf ]; then
+  nl="$(/usr/libexec/platform-python -I - <<'PY'
+import os, re
+conf = open("/etc/exim.conf", encoding="utf-8", errors="replace").read()
+for inc in re.findall(r'(?m)^\s*\.include(?:_if_exists)?\s+(\S+)', conf):
+    if os.path.exists(inc):
+        conf += "\n" + open(inc, encoding="utf-8", errors="replace").read()
+KW = r'(?:hostlist|domainlist|addresslist|localpartlist)(?:_cache)?'
+defined = set(re.findall(r'(?m)^\s*' + KW + r'\s+([A-Za-z0-9_]+)\s*=', conf))
+SPECIAL = {"include_unknown", "ignore_unknown", "include_defer", "ignore_defer"}
+REF = re.compile(r'(?:^|[\s:!])\+([A-Za-z0-9_]+)')
+def kind(opt):
+    o = opt.lower()
+    if "host" in o:
+        return "hostlist"
+    if "domain" in o:
+        return "domainlist"
+    if "local_part" in o:
+        return "localpartlist"
+    if "sender" in o or "recipient" in o or "address" in o:
+        return "addresslist"
+    return None
+refs = {}
+ACL = r'(?:(?:accept|defer|deny|discard|drop|require|warn)\s+)?'
+for m in re.finditer(r'(?m)^\s*' + ACL + r'!?\s*([a-z_]+)\s*=\s*(.*)$', conf):
+    k = kind(m.group(1))
+    if k:
+        for n in REF.findall(m.group(2)):
+            refs.setdefault(n, k)
+FN = {"domain": "domainlist", "ip": "hostlist", "address": "addresslist", "local_part": "localpartlist"}
+for fn, arg in re.findall(r'match_(domain|ip|address|local_part)\{[^{}]*\}\{([^{}]*)\}', conf):
+    for n in REF.findall(arg):
+        refs.setdefault(n, FN[fn])
+for n, k in sorted(refs.items()):
+    if n not in defined and n not in SPECIAL:
+        print("%s %s" % (k, n))
+PY
+)"
+  if [ -n "$nl" ]; then
+    { echo; echo "# Door de test-VM gedefinieerd (in DirectAdmin maakt CustomBuild deze aan)"
+      while read -r k n; do
+        case "$k:$n" in hostlist:*relay*) echo "$k $n = 127.0.0.1 : ::1";; *) echo "$k $n =";; esac
+      done <<< "$nl"; } >> /etc/exim.variables.conf
+    dev "benoemde Exim-lijsten die exim.conf gebruikt maar niet definieert, door de test gedefinieerd (lijsten met 'relay' in de naam: alleen localhost; overige leeg): $(echo "$nl" | awk '{print $2}' | tr '\n' ' ')"
+  fi
+fi
 # Doorsturen (DirectAdmin-forwarder) en een systeemgebruiker als afzender.
 echo "doorstuur: bob@example.test" >> /etc/virtual/example.test/aliases
 mkdir -p /var/spool/exim /var/log/exim; chown mail:mail /var/spool/exim /var/log/exim
@@ -295,10 +346,11 @@ cat >> "$C" <<EOF
 \$config['managesieve_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
 \$config['log_driver'] = 'file';
 \$config['log_dir'] = '/var/log/roundcube/';
+\$config['log_logins'] = true;
 \$config['temp_dir'] = '/var/www/tmp/roundcube/';
 \$config['enable_installer'] = false;
 EOF
-dev "Roundcube-configuratie: DirectAdmin-config.inc.php plus testwaarden (database, des_key, managesieve, geen certificaatcontrole voor de test-CA)"
+dev "Roundcube-configuratie: DirectAdmin-config.inc.php plus testwaarden (database, des_key, managesieve, geen certificaatcontrole voor de test-CA, loginlog)"
 mkdir -p /var/log/roundcube /var/www/tmp/roundcube
 chown -R apache:apache /var/log/roundcube /var/www/tmp/roundcube /var/www/html/roundcube/temp /var/www/html/roundcube/logs
 for p in password archive zipdownload managesieve; do

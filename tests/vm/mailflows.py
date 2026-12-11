@@ -65,13 +65,27 @@ def exim_log(n=40):
 
 
 def roundcube_errors(n=15):
-    for p in ("/var/log/roundcube/errors.log", "/var/www/html/roundcube/logs/errors.log"):
+    """Staart van de Roundcube-, Apache- en PHP-foutlogs (alleen test-VM;
+    synthetische accounts)."""
+    out = []
+    for p in ("/var/log/roundcube/errors.log", "/var/www/html/roundcube/logs/errors.log",
+              "/var/log/roundcube/userlogins.log", "/var/log/httpd/error_log",
+              "/var/log/php-fpm/www-error.log", "/var/log/php-fpm/error.log"):
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
-                return "--- %s:\n%s" % (p, "".join(f.readlines()[-n:]))
+                out.append("--- %s:\n%s" % (p, "".join(f.readlines()[-n:])))
         except (IOError, OSError):
             pass
-    return "(geen Roundcube-foutlog)"
+    return "\n".join(out) if out else "(geen Roundcube-, Apache- of PHP-foutlog)"
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hist):
+        self.hist = hist
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.hist.append("%s %d -> %s" % (req.get_method(), code, newurl))
+        return urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
 
 
 def imap(user):
@@ -153,7 +167,9 @@ FLOWS = []
 class Roundcube(object):
     def __init__(self):
         self.jar = http.cookiejar.CookieJar()
-        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.hist = []
+        self.status = []
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), _Redirects(self.hist))
         self.token = None
 
     def req(self, query, data=None, ajax=False):
@@ -165,21 +181,29 @@ class Roundcube(object):
         with self.op.open(r, timeout=60) as resp:
             text = resp.read().decode("utf-8", "replace")
             final = resp.geturl()
+            self.status.append("%s %s" % ("POST" if body is not None else "GET", resp.getcode()))
         m = re.search(r'"request_token":"([^"]+)"', text) or re.search(r'name="_token" value="([^"]+)"', text)
         if m:
             self.token = m.group(1)
         return text, final
 
     def login(self, user):
+        del self.hist[:], self.status[:]
         self.req({"_task": "login"})
+        token = bool(self.token)
         text, final = self.req({"_task": "login"}, {
             "_token": self.token, "_task": "login", "_action": "login", "_timezone": "Europe/Amsterdam",
             "_url": "", "_user": "%s@example.test" % user, "_pass": PW[user]})
         if "_task=mail" not in final and '"task":"mail"' not in text:
             msg = re.findall(r'display_message\(([^)]{0,200})', text) or re.findall(
                 r'class="[^"]*(?:error|warning)[^"]*"[^>]*>([^<]{0,200})', text)
-            raise AssertionError("Roundcube-login mislukt (eindigde op %s); melding: %s\n%s" % (
-                final, msg[:2], roundcube_errors()))
+            diag = {"http": self.status, "omleidingen": self.hist, "token_op_loginpagina": token,
+                    "cookies": sorted(set(c.name for c in self.jar)),
+                    "loginformulier": "rcmloginuser" in text,
+                    "js": sorted(set(re.findall(r'rcmail\.([a-z_]+)\(', text)))[:25],
+                    "task_in_env": re.findall(r'"task":"([a-z]+)"', text)[:3]}
+            raise AssertionError("Roundcube-login mislukt (eindigde op %s); melding: %s; diagnose: %s\n%s" % (
+                final, msg[:2], json.dumps(diag, sort_keys=True), roundcube_errors()))
         return final
 
     def send(self, to, subject, body):
