@@ -105,6 +105,33 @@ def run_preflight(art=None, sanitizer=None):
     if cache:
         det.append("CustomBuild-cache: %s" % ", ".join(cache))
     rep.add("custombuild-versies", "CustomBuild-versies en eigen aanpassingen", stv, det)
+    # De originele bronarchieven in de cache zijn de invoer voor herstelstap 3
+    # (docs/rollback.md). Ze worden alleen gelezen.
+    src = meta.get("bronarchieven") or {}
+    if src:
+        found = inv.source_archives(src)
+        facts["bronarchieven"] = dict((n, s) for n, s, _ in found)
+        det, sts = [], PASS
+        for name, state, got in found:
+            if state == "gelijk":
+                det.append("%s: aanwezig in de cache van CustomBuild; SHA-256 gelijk aan de ondertekende release "
+                           "waaruit dit artifact is gebouwd" % name)
+                continue
+            sts = WARN
+            if state == "afwijkend":
+                det.append("%s: WIJKT AF van de ondertekende release (SHA-256 %s, verwacht %s)" % (name, got, src[name]))
+            elif state == "onleesbaar":
+                det.append("%s: aanwezig in de cache van CustomBuild maar niet leesbaar" % name)
+            else:
+                det.append("%s: ONTBREEKT in de cache van CustomBuild" % name)
+        if len(found) != len(src):
+            sts = WARN
+            det.append("artifact.json noemt een bronarchief met een onverwachte naam; niet gecontroleerd")
+        if sts != PASS:
+            det.append("Herstelstap 3 (de originele Dovecot opnieuw compileren) is zo niet beschikbaar zoals getest. "
+                       "Zet vóór de installatie de ondertekende releases klaar: zie docs/rollback.md, "
+                       "'Bronarchieven controleren'.")
+        rep.add("bronarchieven", "Bronarchieven voor herstel via CustomBuild", sts, det)
     upd = opts.get("updates") == "yes" and opts.get("cron", "yes") == "yes"
     if upd:
         rep.add("automatische-updates", "Automatische CustomBuild-updates", WARN,
@@ -201,26 +228,92 @@ def run_preflight(art=None, sanitizer=None):
             pl_lines.append("%s (%s): %s" % (name, where, (am or lm)[0]))
     rep.add("plugins", "Actieve plugins aanwezig in het artifact", FAIL if pl_fail else (PASS if art else INFO),
             pl_lines or "geen actieve plugins gevonden")
+
+    # Plugin-instellingen per gebruiker (userdb-velden) en instellingen die
+    # modules uit een andere map laten laden. Alleen namen van instellingen
+    # en plugins; nooit gebruikersnamen of andere velden.
+    pw_files = inv.passwd_files(entries)
+    ov_names, ov_counts, ov_unreadable = inv.userdb_plugin_overrides(pw_files)
+    dirs_ov = inv.plugin_dir_overrides(entries, live_lib)
+    dynamic = inv.dynamic_plugin_sources(entries)
+    facts["plugins_per_gebruiker"] = dict((k, sorted(v)) for k, v in ov_names.items())
+    det, st_ov = [], PASS
+    for key in sorted(ov_names):
+        if key in inv.PLUGIN_DIR_SETTINGS:
+            st_ov = FAIL
+            det.append("%s wordt per gebruiker gezet: modules zouden uit een andere map komen dan de map die het "
+                       "artifact vervangt" % key)
+            continue
+        for name in sorted(ov_names[key]):
+            am = inv.plugin_module(name, art_mods) if art else inv.plugin_module(name, live_mods)
+            if art and not am and name not in BUILTIN_PLUGINS:
+                st_ov = FAIL
+                det.append("%s per gebruiker: %s ONTBREEKT in het artifact" % (key, name))
+            else:
+                det.append("%s per gebruiker: %s%s" % (key, name, (" (%s)" % am[0]) if am else ""))
+    for scope, key, val in dirs_ov:
+        st_ov = FAIL
+        det.append("%s (%s) wijst naar een andere map dan %s: modules daar worden niet door het artifact vervangen"
+                   % (key, scope, (live_lib or "?") + inv.PLUGIN_DIR_SETTINGS[key]))
+    for scope, key in dynamic:
+        st_ov = FAIL
+        det.append("%s (%s) levert plugin-instellingen uit een bron die niet statisch te beoordelen is (query of "
+                   "sjabloon); eerst handmatig nalopen" % (key, scope))
+    if ov_unreadable:
+        st_ov = FAIL
+        det.append("%d passwd-bestand(en) niet leesbaar: plugin-instellingen per gebruiker niet te beoordelen" % ov_unreadable)
+    rep.add("plugins-per-gebruiker", "Plugin-instellingen per gebruiker en afwijkende modulemappen", st_ov,
+            det or "geen: geen userdb-velden met plugin-instellingen in de passwd-bestanden, geen afwijkende "
+                   "modulemap en geen plugin-instellingen uit een query")
+
     if art:
-        only_live = sorted(set(live_mods) - set(art_mods))
-        facts["modules_alleen_op_server"] = only_live
-        # doveadm laadt alle plugins in zijn map automatisch. De gepatchte
-        # build heeft een andere struct-indeling dan de huidige (ABI-rapport),
-        # terwijl de ABI-versie gelijk is: Dovecot zou zo'n oude plugin zonder
-        # klagen laden.
-        auto = [m for m in only_live if m.startswith("doveadm/")]
-        rest = [m for m in only_live if m not in auto]
+        # Alles in settings/, auth/, dict/ en doveadm/ laadt Dovecot
+        # automatisch; de rest zodra een instelling (ook per gebruiker) het
+        # noemt. De gepatchte build draagt dezelfde ABI-versie als de huidige,
+        # terwijl de indeling van interne structuren verschilt (ABI-rapport):
+        # Dovecot laadt een module van de andere build dus zonder enige
+        # melding. Daarom: geen enkele uitzondering, ook niet voor modules
+        # die nu niet actief zijn.
+        foreign, other = inv.foreign_code(art.files)
+        facts["modules_alleen_op_server"] = foreign
         det = []
-        if auto:
-            det.append("automatisch geladen door doveadm, gebouwd tegen de huidige build terwijl de gepatchte build "
-                       "een andere struct-indeling heeft (zie het ABI-rapport); eerst verwijderen of vervangen:")
-            det += auto[:20]
-        if rest:
-            det.append("blijven ongewijzigd staan en worden alleen geladen als de configuratie ze noemt; gebouwd "
-                       "tegen de huidige build (zie het ABI-rapport):")
-            det += rest[:30]
-        rep.add("modules", "Modules op de server die niet in het artifact zitten",
-                FAIL if auto else (WARN if rest else PASS), det or "geen")
+        if foreign:
+            det.append("gecompileerde Dovecot-code op de server die niet uit dit artifact komt. De gepatchte build "
+                       "heeft dezelfde ABI-versie maar een andere indeling van interne structuren; Dovecot zou deze "
+                       "bestanden zonder melding laden (automatisch uit auth/, dict/, doveadm/ en settings/, en "
+                       "anders zodra een instelling ze noemt). NIET INSTALLEREN; eerst uitzoeken waar ze vandaan komen:")
+            det += ["/" + m for m in foreign[:40]]
+            progs = [m for m in foreign if m.startswith(("usr/sbin/", "usr/bin/", "usr/libexec/dovecot/"))]
+            if progs:
+                det.append("Hiervan zijn losse programma's (geen modules): %s. CustomBuild bouwt bijvoorbeeld "
+                           "maildirlock apart tegen de Dovecot-bibliotheken. Zo'n programma zou na de installatie de "
+                           "nieuwe bibliotheken gebruiken; of dat veilig is, hangt af van de functies die het "
+                           "aanroept. Zie docs/productie-gereedheid.md (ABI, losse programma's)."
+                           % ", ".join("/" + m for m in progs[:10]))
+        if other:
+            det.append("overige bestanden (geen gecompileerde code) op deze plaatsen; blijven ongewijzigd staan:")
+            det += ["/" + m for m in other[:20]]
+            if any(os.path.basename(m) == "decode2text.sh" for m in other):
+                det.append("decode2text.sh hoort bij de huidige build en zit niet meer in de gepatchte build "
+                           "(CVE-2025-59031: het script is onveilig en wordt niet meer geleverd). Het blijft staan "
+                           "en wordt alleen gebruikt als de configuratie ernaar verwijst (FTS-decoder); zie "
+                           "docs/productie-gereedheid.md.")
+        rep.add("modules", "Programma's, bibliotheken en modules op de server die niet in het artifact zitten",
+                FAIL if foreign else (INFO if other else PASS), det or "geen")
+    procs = inv.dovecot_processes()
+    old = [p for p in procs if p[2]]
+    loose = inv.standalone_processes(procs)
+    if old:
+        rep.add("processen", "Dovecot-processen", FAIL,
+                ["draaien met programma's of bibliotheken die niet meer op schijf staan (de installatie is gewijzigd "
+                 "zonder herstart): " + inv.describe_processes(old)])
+    elif loose:
+        rep.add("processen", "Dovecot-processen", WARN,
+                ["buiten de service gestart (bijvoorbeeld doveadm of dsync uit cron): " + inv.describe_processes(loose),
+                 "De installatie wacht hier kort op en weigert als ze blijven draaien."])
+    else:
+        rep.add("processen", "Dovecot-processen", PASS,
+                "alle processen horen bij de service en gebruiken de bestanden op schijf")
     fts_conf = os.path.exists("/etc/dovecot/conf.d/90-fts-xapian.conf")
     fts_active = any(n.startswith("fts") for n in plugins)
     fts_opt = opts.get("dovecot_fts") == "yes"

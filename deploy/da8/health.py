@@ -9,12 +9,13 @@ gebruikt."""
 import os
 import re
 import secrets
+import signal
 import socket
 import ssl
 import time
 
 from . import inventory as inv
-from .common import DOVEADM, DOVECOT, FAIL, PASS, Report, run, wait_until
+from .common import DOVEADM, DOVECOT, FAIL, PASS, WARN, Report, run, wait_until
 
 CRASH = re.compile(r'(Panic:|Fatal:|killed with signal (4|6|7|8|11)\b|segfault|core dumped)')
 
@@ -32,24 +33,62 @@ class Service(object):
             return out.strip() == "active"
         return inv.master_pid() is not None
 
-    def stop(self, timeout=90):
+    def stop(self, timeout=90, allow_commands=False):
+        """Stopt de service en wacht tot er geen enkel proces meer is dat
+        Dovecot-code uitvoert (ook geen doveadm of dsync buiten de service).
+        Geeft (gestopt, melding).
+
+        Processen van de service krijgen 30 seconden (systemd beëindigt ze
+        zelf al na zijn eigen wachttijd). Een losse opdracht buiten de
+        service wordt nooit door dit script beëindigd: die krijgt daarna nog
+        10 seconden om klaar te zijn. Draait ze dan nog, dan is het stoppen
+        mislukt en wordt er niets vervangen. Alleen bij het terugzetten
+        (allow_commands) houdt zo'n opdracht het stoppen niet tegen: de
+        dienst terugkrijgen gaat dan voor. De opdracht wordt wel gemeld."""
         if self.systemd:
             rc, out, err = run(["systemctl", "stop", "dovecot"], timeout=timeout)
         else:
             rc, out, err = run([DOVEADM, "stop"], timeout=timeout)
-        gone = wait_until(lambda: not inv.dovecot_processes(), 30)
-        return gone, (err or out).strip()
+        gone = wait_until(lambda: not inv.service_processes(), 30)
+        if not gone:
+            # Buiten systemd om gestart, of systemd kreeg het masterproces niet
+            # gestopt: het masterproces zelf vragen te stoppen. Andere
+            # processen worden nooit door dit script beëindigd.
+            mp = inv.master_pid()
+            if mp:
+                try:
+                    os.kill(mp, signal.SIGTERM)
+                except OSError:
+                    pass
+                gone = wait_until(lambda: not inv.service_processes(), 20)
+        left = inv.service_processes()
+        if left:
+            return False, "nog actief: %s%s" % (inv.describe_processes(left),
+                                                ("; " + (err or out).strip()[:300]) if (err or out).strip() else "")
+        if not wait_until(lambda: not inv.dovecot_processes(), 10):
+            cmds = inv.dovecot_processes()
+            if cmds:
+                msg = "losse opdrachten draaien nog en zijn niet gestopt: %s" % inv.describe_processes(cmds)
+                return bool(allow_commands), msg
+        return True, ""
 
     def start(self, timeout=90):
         if self.systemd:
+            # Een mislukte start van buitenaf (bijvoorbeeld de servicebewaking
+            # van DirectAdmin terwijl de programma's ontbraken) kan de unit op
+            # 'start-limit-hit' zetten; dat zou onze eigen start blokkeren.
+            run(["systemctl", "reset-failed", "dovecot"], timeout=30)
             rc, out, err = run(["systemctl", "start", "dovecot"], timeout=timeout)
         else:
             rc, out, err = run([DOVECOT], timeout=timeout)
         return rc == 0, (err or out).strip()
 
     def daemon_reload(self):
-        if self.systemd:
-            run(["systemctl", "daemon-reload"], timeout=60)
+        """Geeft (gelukt, melding)."""
+        if not self.systemd:
+            return True, ""
+        rc, out, err = run(["systemctl", "daemon-reload"], timeout=60)
+        return rc == 0, (err or out).strip()
 
     def journal_since(self, since_epoch):
         if not self.systemd:
@@ -339,7 +378,9 @@ TCP = {143: ("imap", False), 993: ("imap", True), 110: ("pop3", False), 995: ("p
 
 
 def check(expected_version, ports, sockets, service, logwatch, test_account=None, test_password=None,
-          observe=30, title="Gezondheidscontrole"):
+          observe=30, title="Gezondheidscontrole", tick=None):
+    """'tick' wordt elke seconde van het observatievenster aangeroepen (de
+    installatie gebruikt dat als controlepunt voor een onderbreking)."""
     rep = Report(title)
     t_end = time.time() + 30
     if not wait_until(service.active, 30):
@@ -394,8 +435,11 @@ def check(expected_version, ports, sockets, service, logwatch, test_account=None
     ok, msg = auth_probe(test_account, test_password)
     rep.add("auth", "Authenticatie", PASS if ok else FAIL, msg)
     # Observatievenster: master blijft dezelfde, geen crashes in de logs.
-    if observe > 0:
-        time.sleep(observe)
+    t_obs = time.time() + max(0, observe)
+    while time.time() < t_obs:
+        time.sleep(min(1.0, max(0.05, t_obs - time.time())))
+        if tick is not None:
+            tick()
     pid2 = inv.master_pid()
     if pid is None or pid2 != pid or not service.active():
         rep.add("stabiel", "Stabiel gedurende %d s" % observe, FAIL,
@@ -404,6 +448,16 @@ def check(expected_version, ports, sockets, service, logwatch, test_account=None
         rep.add("stabiel", "Stabiel gedurende %d s" % observe, PASS, "masterproces %d" % pid)
     cr = logwatch.crashes(service)
     rep.add("logs", "Geen Panic/Fatal/crash in de logs sinds de start", FAIL if cr else PASS, cr[:10])
+    # Wat draait moet zijn wat op schijf staat: een proces dat is gestart
+    # vóór of tijdens het vervangen draait met oude code (en zou later een
+    # nieuwe module kunnen laden). De versiecontrole hierboven ziet dat niet,
+    # want die vraagt het programma op schijf.
+    old = [p for p in inv.dovecot_processes() if p[2]]
+    svc_old = inv.service_processes(old)
+    rep.add("processen", "Alle Dovecot-processen gebruiken de bestanden die nu op schijf staan",
+            FAIL if svc_old else (WARN if old else PASS),
+            ("draait met vervangen of verwijderde bestanden: " + inv.describe_processes(svc_old or old) +
+             ("" if svc_old else " (losse opdracht buiten de service; beëindig of herhaal die opdracht)")) if old else "")
     return rep
 
 

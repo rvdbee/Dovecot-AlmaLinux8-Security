@@ -114,6 +114,13 @@ vm_ssh() {
   ssh "${o[@]}" -p "$VM_PORT" ci@127.0.0.1 "$@"
 }
 
+# Als vm_ssh, met een tijdslimiet in seconden (voor als de VM net herstart).
+vm_ssh_t() {
+  local t="$1" o; shift
+  mapfile -t o < <(_vm_opts)
+  timeout "$t" ssh "${o[@]}" -p "$VM_PORT" ci@127.0.0.1 "$@"
+}
+
 vm_put() {
   local o; mapfile -t o < <(_vm_opts)
   scp -q -r "${o[@]}" -P "$VM_PORT" "$1" "ci@127.0.0.1:$2"

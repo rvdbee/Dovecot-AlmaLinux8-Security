@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -19,9 +20,6 @@ import time
 STATE_DIR = "/var/lib/da8-security"
 STATE_FILE = os.path.join(STATE_DIR, "state.json")
 LOCK_FILE = "/run/da8-security.lock"
-# Alleen in de geïsoleerde CI-omgeving aanwezig: schakelt de testhaken in
-# (zie test_hook). Op een productieserver bestaat dit bestand niet.
-CI_MARKER = "/etc/da8-security-ci-test"
 
 DOVECOT = "/usr/sbin/dovecot"
 DOVECONF = "/usr/bin/doveconf"
@@ -56,47 +54,141 @@ def stamp():
 
 
 _out = sys.stdout
+_history = []       # alles wat say() heeft getoond, tot het logboek open is
+_transcript = None  # logboek van de installatie of rollback (in de back-upmap)
 
 
 def say(msg=""):
-    _out.write(msg + "\n")
-    _out.flush()
+    """Toont een regel en schrijft hem in het logboek. Gooit nooit een
+    exception: een verbroken terminal (EIO/EPIPE na een weggevallen
+    SSH-verbinding) of een tekenset die een teken niet kent mag een
+    installatie of rollback niet halverwege afbreken."""
+    line = msg + "\n"
+    try:
+        try:
+            _out.write(line)
+        except UnicodeEncodeError:
+            enc = getattr(_out, "encoding", None) or "ascii"
+            _out.write(line.encode(enc, "replace").decode(enc, "replace"))
+        _out.flush()
+    except (OSError, ValueError):
+        pass
+    if _transcript is None:
+        if _history is not None:
+            _history.append(line)
+        return
+    try:
+        _transcript.write(line)
+        _transcript.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def open_transcript(path):
+    """Opent het logboek en schrijft erin wat tot nu toe is getoond. Mislukt
+    dat, dan gaat de opdracht zonder logboek verder."""
+    global _transcript, _history
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        _transcript = os.fdopen(fd, "a", encoding="utf-8", errors="replace")
+        _transcript.write("--- %s (pid %d) ---\n" % (now_iso(), os.getpid()))
+        _transcript.write("".join(_history or []))
+        _transcript.flush()
+        _history = None
+    except (OSError, ValueError):
+        _transcript = None
+    return _transcript is not None
+
+
+def sync_transcript():
+    """Legt het logboek duurzaam vast (voor en na de kritieke stappen)."""
+    if _transcript is None:
+        return
+    try:
+        _transcript.flush()
+        os.fsync(_transcript.fileno())
+    except (OSError, ValueError):
+        pass
 
 
 def step(msg):
     say("==> " + msg)
+    sync_transcript()
+
+
+_SYSTEM_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
+
+
+def which(name, extra=("/usr/local/sbin", "/usr/local/bin")):
+    """Zoekt een programma: eerst op de vaste systeemplaatsen, daarna in
+    PATH. Zo hangt bijvoorbeeld ldconfig niet af van het PATH van de sessie."""
+    for d in list(_SYSTEM_DIRS) + os.environ.get("PATH", "").split(":") + list(extra):
+        p = os.path.join(d, name)
+        if d and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def _kill_group(p):
+    """Beëindigt het commando en alles wat het heeft gestart (het draait in
+    een eigen sessie en is dus leider van zijn procesgroep)."""
+    for target in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
+        try:
+            target()
+        except (OSError, ProcessLookupError):
+            pass
+
+
+def _text(b):
+    return b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
 
 
 def run(cmd, timeout=120, env=None, input=None, cwd=None):
     """Voert een commando uit zonder shell. Geeft (rc, stdout, stderr).
 
-    rc 127: programma niet gevonden; rc 124: tijdslimiet overschreden.
+    rc 127: programma niet gevonden; rc 126: niet uitvoerbaar; rc 124:
+    tijdslimiet overschreden.
+
+    Het commando draait in een eigen sessie zonder terminal: Ctrl-C of een
+    verbroken SSH-verbinding raakt dus alleen dit script (dat er zelf
+    gecontroleerd op reageert) en nooit een lopend tar, ldconfig of systemctl.
+    De uitvoer wordt altijd als UTF-8 gelezen, onafhankelijk van de locale.
     """
     e = dict(os.environ)
     e["LC_ALL"] = "C"
     e.pop("LANGUAGE", None)
     if env:
         e.update(env)
+    argv = list(cmd)
+    if "/" not in argv[0]:
+        argv[0] = which(argv[0]) or argv[0]
+    data = input.encode("utf-8") if isinstance(input, str) else input
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           input=input, timeout=timeout, env=e, cwd=cwd,
-                           universal_newlines=True)
-        return p.returncode, p.stdout, p.stderr
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e, cwd=cwd,
+                             start_new_session=True)
     except FileNotFoundError:
         return 127, "", "%s: niet gevonden" % cmd[0]
-    except subprocess.TimeoutExpired as ex:
-        out = ex.stdout if isinstance(ex.stdout, str) else ""
-        return 124, out or "", "tijdslimiet van %d s overschreden" % timeout
     except OSError as ex:
         return 126, "", str(ex)
-
-
-def which(name, extra=("/usr/sbin", "/sbin", "/usr/bin", "/bin", "/usr/local/bin", "/usr/local/sbin")):
-    for d in os.environ.get("PATH", "").split(":") + list(extra):
-        p = os.path.join(d, name)
-        if d and os.path.isfile(p) and os.access(p, os.X_OK):
-            return p
-    return None
+    try:
+        out, err = p.communicate(data, timeout=timeout)
+        return p.returncode, _text(out), _text(err)
+    except subprocess.TimeoutExpired:
+        _kill_group(p)
+        try:
+            out, err = p.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            out = b""
+        return 124, _text(out), "tijdslimiet van %d s overschreden" % timeout
+    except BaseException:
+        # Ook bij een onderbreking (Ctrl-C, SIGTERM) geen wees achterlaten.
+        _kill_group(p)
+        try:
+            p.wait(timeout=15)
+        except Exception:
+            pass
+        raise
 
 
 def sha256_file(path, bufsize=1 << 20):
@@ -126,19 +218,88 @@ def human(n):
         n /= 1024.0
 
 
-def fsync_dir(path):
+def fsync_file(path):
+    fd = os.open(path, os.O_RDONLY)
     try:
-        fd = os.open(path, os.O_RDONLY)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def fsync_dir(path):
+    """Legt de inhoud van een map (namen, rename, unlink) duurzaam vast. Een
+    fout is een echte fout en wordt doorgegeven; alleen een bestandssysteem
+    dat fsync op mappen niet kent (EINVAL) telt niet als fout."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno != errno.EINVAL:
+            raise
+    finally:
+        os.close(fd)
+
+
+def syncfs_of(paths):
+    """Schrijft in één keer alles weg wat op de bestandssystemen van deze
+    paden nog in het geheugen staat (syncfs). Dat is veel sneller dan een
+    fsync per bestand, die elk een eigen journaalronde kost. Het is alleen
+    een versnelling: de fsync per bestand daarna blijft de controle, en een
+    fout hier wordt daarom genegeerd."""
+    seen = set()
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.syncfs
+    except (ImportError, OSError, AttributeError):
+        return 0
+    n = 0
+    for p in paths:
         try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    except OSError:
-        pass
+            dev = os.stat(p).st_dev
+            if dev in seen:
+                continue
+            seen.add(dev)
+            fd = os.open(p, os.O_RDONLY)
+            try:
+                if fn(fd) == 0:
+                    n += 1
+            finally:
+                os.close(fd)
+        except OSError:
+            continue
+    return n
+
+
+def fsync_tree(root):
+    """Alle gewone bestanden en mappen onder root, en root zelf."""
+    for dp, dns, fns in os.walk(root):
+        for fn in fns:
+            p = os.path.join(dp, fn)
+            if os.path.isfile(p) and not os.path.islink(p):
+                fsync_file(p)
+        fsync_dir(dp)
+
+
+def sha256_from_disk(path):
+    """SHA-256 van een bestand zoals het op de schijf staat: eerst fsync,
+    dan het paginacache van dit bestand loslaten, dan lezen. Bewijst dat de
+    gegevens de schijf hebben bereikt en daar leesbaar zijn."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        except (AttributeError, OSError):
+            pass
+    finally:
+        os.close(fd)
+    return sha256_file(path)
 
 
 def write_atomic(path, data, mode=0o600):
-    """Schrijft een bestand atomair (tijdelijk bestand + rename + fsync)."""
+    """Schrijft een bestand atomair en duurzaam (tijdelijk bestand, fsync,
+    rename, fsync van de map)."""
     d = os.path.dirname(path)
     tmp = os.path.join(d, ".%s.tmp-%d" % (os.path.basename(path), os.getpid()))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
@@ -419,12 +580,119 @@ def lock_held():
         os.close(fd)
 
 
-def test_hook(name):
-    """Testhaken voor de foutscenario's in CI. Alleen actief als het
-    CI-markeringsbestand bestaat; op productie doen ze niets."""
-    if not os.path.exists(CI_MARKER):
-        return None
-    return os.environ.get("DA8_TEST_" + name)
+# ---------------------------------------------------------------------------
+# Signalen
+
+def _signame(signum):
+    try:
+        return signal.Signals(signum).name
+    except (ValueError, AttributeError):
+        return "signaal %s" % signum
+
+
+class Interrupted(BaseException):
+    """Het proces kreeg een signaal om te stoppen. Bewust geen gewone
+    Exception (net als KeyboardInterrupt): geen enkele 'except Exception'
+    vangt hem per ongeluk op."""
+
+    def __init__(self, signum):
+        BaseException.__init__(self, _signame(signum))
+        self.signum = signum
+
+
+class SignalGuard(object):
+    """Bepaalt in elke fase van een installatie of rollback wat een signaal
+    doet. Zonder dit beëindigen SIGTERM, SIGHUP (verbroken SSH-verbinding) en
+    SIGQUIT het proces direct, ook midden in het vervangen van bestanden.
+
+    ABORT  (vóór de omschakeling): het signaal breekt de opdracht af met een
+           Interrupted-exception; de aanroeper ruimt op, er is niets vervangen.
+    DEFER  (tijdens de omschakeling): het signaal wordt onthouden. Op een
+           controlepunt (checkpoint) leidt een verzoek om te stoppen (SIGINT,
+           SIGTERM, SIGQUIT) tot een gecontroleerde rollback. Een verbroken
+           terminal (SIGHUP) breekt niets af: de installatie loopt door en
+           eindigt gecontroleerd, het resultaat staat in het logboek.
+    HOLD   (tijdens het terugzetten): signalen worden alleen onthouden; het
+           terugzetten wordt altijd afgemaakt.
+    """
+    ABORT, DEFER, HOLD = "afbreken", "uitstellen", "vasthouden"
+    STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGQUIT)
+    HANGUP = (signal.SIGHUP,)
+    # Zouden het proces anders ook beëindigen.
+    OTHER = (signal.SIGUSR1, signal.SIGUSR2, signal.SIGALRM)
+    # Ctrl-Z of schrijven vanuit de achtergrond zou het proces bevriezen
+    # terwijl Dovecot stilstaat.
+    JOBCTL = (signal.SIGTSTP, signal.SIGTTOU, signal.SIGTTIN)
+
+    def __init__(self):
+        self.mode = self.ABORT
+        self.seen = []          # ontvangen signalen (namen), in volgorde
+        self.stop = None        # eerste verzoek om te stoppen tijdens DEFER
+        self._saved = {}
+        self._hup_ignored = False
+
+    def __enter__(self):
+        for s in self.STOP + self.HANGUP + self.OTHER + self.JOBCTL:
+            self._saved[s] = signal.getsignal(s)
+        # Onder nohup is SIGHUP al genegeerd; dat blijft zo.
+        self._hup_ignored = self._saved[signal.SIGHUP] == signal.SIG_IGN
+        for s in self.STOP + self.OTHER + (() if self._hup_ignored else self.HANGUP):
+            signal.signal(s, self._handle)
+        return self
+
+    def __exit__(self, *a):
+        for s, h in self._saved.items():
+            try:
+                signal.signal(s, h if h is not None else signal.SIG_DFL)
+            except (OSError, ValueError, TypeError):
+                pass
+        return False
+
+    def _handle(self, signum, frame):
+        self.seen.append(_signame(signum))
+        if signum in self.OTHER:
+            return
+        if self.mode == self.ABORT:
+            raise Interrupted(signum)
+        if self.mode == self.DEFER and signum in self.STOP and self.stop is None:
+            self.stop = signum
+
+    def _set(self, mode):
+        self.mode = mode
+        for s in self.JOBCTL:
+            if mode == self.ABORT:
+                handler = self._saved.get(s) or signal.SIG_DFL
+            else:
+                handler = signal.SIG_IGN
+            try:
+                signal.signal(s, handler)
+            except (OSError, ValueError, TypeError):
+                pass
+
+    def abort_mode(self):
+        self._set(self.ABORT)
+
+    def defer(self):
+        self._set(self.DEFER)
+
+    def hold(self):
+        self._set(self.HOLD)
+
+    def checkpoint(self):
+        """Veilig punt tijdens de omschakeling: is er gevraagd te stoppen, dan
+        hier (en alleen hier) afbreken."""
+        if self.mode == self.DEFER and self.stop is not None:
+            raise Interrupted(self.stop)
+
+
+class NoGuard(object):
+    """Voor aanroepen zonder signaalbewaking (tests, dry-run)."""
+    seen = ()
+
+    def abort_mode(self):
+        pass
+
+    defer = hold = checkpoint = abort_mode
 
 
 def require_root():

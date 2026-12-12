@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from .common import EXIT_CRITICAL, EXIT_USAGE, Abort, FAIL, WARN, Sanitizer, say
+from .common import EXIT_CRITICAL, EXIT_USAGE, Abort, FAIL, WARN, Interrupted, Sanitizer, say, sync_transcript
 
 
 def _p_preflight(sub):
@@ -57,34 +57,55 @@ def main(argv):
     _p_monitor(sub)
     args = ap.parse_args(argv)
     try:
-        if args.cmd == "preflight":
-            return preflight(args)
-        if args.cmd == "install":
-            from .install import install
-            return install(args)
-        if args.cmd == "rollback":
-            from .install import rollback
-            return rollback(args)
-        if args.cmd == "monitor":
-            from .monitor import monitor
-            return monitor(args)
-        ap.print_help()
-        return EXIT_USAGE
+        return _finish(_dispatch(ap, args))
     except Abort as e:
         say("")
         say("GESTOPT: %s" % e)
-        return e.code
-    except KeyboardInterrupt:
-        say("Onderbroken.")
-        return 130
+        return _finish(e.code)
+    except (KeyboardInterrupt, Interrupted) as e:
+        # Alleen bereikbaar vóór er iets is gewijzigd: tijdens en na de
+        # omschakeling handelt de installatie een onderbreking zelf af.
+        say("Onderbroken%s; er is niets gewijzigd." % ((" (%s)" % e) if str(e) else ""))
+        return _finish(130)
     except Exception as e:  # noqa: B902 - vangnet: nooit met een kale traceback en exitcode 1 eindigen
         import traceback
-        traceback.print_exc()
-        say("")
+        say(traceback.format_exc())
         say("ONVERWACHTE FOUT: %s: %s" % (type(e).__name__, e))
         say("Controleer de toestand met preflight-da8.sh; na een (gedeeltelijke) installatie kan "
             "/var/lib/da8-security/deploy/rollback-da8-security.sh --apply de oorspronkelijke build terugzetten.")
-        return EXIT_CRITICAL
+        return _finish(EXIT_CRITICAL)
+
+
+def _dispatch(ap, args):
+    if args.cmd == "preflight":
+        return preflight(args)
+    if args.cmd == "install":
+        from .install import install
+        return install(args)
+    if args.cmd == "rollback":
+        from .install import rollback
+        return rollback(args)
+    if args.cmd == "monitor":
+        from .monitor import monitor
+        return monitor(args)
+    ap.print_help()
+    return EXIT_USAGE
+
+
+def _finish(code):
+    """Laatste stap: logboek vastleggen en de uitvoer legen. Is de terminal
+    weg (verbroken SSH-verbinding), dan mag het legen van de uitvoer de
+    exitcode niet meer veranderen."""
+    sync_transcript()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+            except (OSError, ValueError):
+                pass
+    return code
 
 
 def preflight(args):

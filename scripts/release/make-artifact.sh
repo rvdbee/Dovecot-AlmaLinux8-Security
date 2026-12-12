@@ -75,6 +75,14 @@ if len(libs) != 1:
 libdir = libs[0]
 mods = sorted(os.path.relpath(os.path.join(dp, f), os.path.join(stage, libdir))
               for dp, _, fs in os.walk(os.path.join(stage, libdir)) for f in fs if f.endswith(".so"))
+# De bronarchieven waaruit deze build is gemaakt (ondertekende releases;
+# scripts/fetch-upstream.sh). De preflight vergelijkt ze met de archieven in
+# de cache van CustomBuild: de invoer voor herstelstap 3 in docs/rollback.md.
+lock = dict((l.split()[1], l.split()[0]) for l in open(os.path.join(root, "sources/sha256sums.lock"), encoding="utf-8") if len(l.split()) == 2)
+src = dict((os.path.basename(l.split()[1].lstrip("*")), l.split()[0])
+           for l in open(os.path.join(bp, "source-sha256sums.txt"), encoding="utf-8") if len(l.split()) == 2)
+if len(src) != 2 or any(lock.get(k) != v for k, v in src.items()):
+    sys.exit("source-sha256sums.txt van de build komt niet overeen met sources/sha256sums.lock: %s" % sorted(src))
 key = lambda s: tuple(int(x) for x in s.split("."))
 meta = {
   "naam": os.path.basename(os.path.dirname(stage)),
@@ -84,6 +92,7 @@ meta = {
   "eisen": {"os": "AlmaLinux 8 x86_64", "glibc_min": max(glibc, key=key) if glibc else None, "openssl": "1.1.1"},
   "getest_met": {"directadmin": da["DA_VERSION"], "exim": vm["EXIM_VERSION"], "roundcube": vm["ROUNDCUBE_VERSION"]},
   "fts": any("fts_flatcurve" in m for m in mods),
+  "bronarchieven": src,
   "bron": {"repository": os.environ.get("GITHUB_REPOSITORY", ""), "commit": os.environ.get("GITHUB_SHA", ""),
            "run": os.environ.get("GITHUB_RUN_ID", "")},
 }
@@ -91,7 +100,7 @@ ts = os.path.join(root, "deploy/tested-settings.txt")
 if os.path.exists(ts):
     meta["geteste_instellingen"] = sorted(l.strip() for l in open(ts, encoding="utf-8") if l.strip() and not l.startswith("#"))
 json.dump(meta, open(out, "w", encoding="utf-8"), indent=1, sort_keys=True, ensure_ascii=False)
-print(json.dumps({k: meta[k] for k in ("versie", "referentieversies", "systeembibliotheken", "eisen", "fts")}, indent=1, ensure_ascii=False))
+print(json.dumps({k: meta[k] for k in ("versie", "referentieversies", "systeembibliotheken", "eisen", "fts", "bronarchieven")}, indent=1, ensure_ascii=False))
 PY
 
 cat > "$A/LEESMIJ.md" <<LEES

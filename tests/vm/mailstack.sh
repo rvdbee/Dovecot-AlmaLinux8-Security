@@ -4,7 +4,8 @@
 #   - Exim 4.100.3 uit de officiële, ondertekende bron, gebouwd met de
 #     Makefile van DirectAdmin en met DirectAdmins exim.conf, exim.pl,
 #     system_filter en strings (uit het officiële DirectAdmin-pakket);
-#   - MariaDB en PHP (php-fpm) met Apache uit de officiële AlmaLinux 8-repo's;
+#   - MariaDB 10.6 Community uit de officiële repository van MariaDB, en PHP
+#     (php-fpm) met Apache uit de officiële AlmaLinux 8-repo's;
 #   - Roundcube 1.7.7 (officiële, ondertekende release) met de
 #     DirectAdmin-configuratie en de plugins password, archive, zipdownload
 #     en managesieve.
@@ -351,17 +352,75 @@ systemctl --no-pager status exim | head -5
 ss -ltnp | grep -E ':(25|465|587)\b' || { journalctl -u exim --no-pager | tail -30; echo "::error::Exim luistert niet"; exit 1; }
 echo "::endgroup::"
 
-echo "::group::MariaDB, PHP en Apache (officiële AlmaLinux 8-repo's)"
+echo "::group::MariaDB ${MARIADB_SERIES} Community (officiële MariaDB-repository), PHP en Apache (AlmaLinux 8)"
+# DA01 gebruikt MariaDB 10.6 Enterprise. De test gebruikt MariaDB 10.6
+# Community uit de officiële repository van MariaDB (pakketten ondertekend
+# met de vastgezette sleutel). Community en Enterprise zijn niet identiek
+# (Enterprise heeft eigen releases, backports en extra plugins); AlmaLinux 8
+# zelf levert geen 10.6 (AppStream: 10.3, 10.5 en 10.11).
 dnf -y -q module reset php mariadb > /dev/null 2>&1 || true
-if dnf -y -q module enable mariadb:10.11 > /dev/null 2>&1; then echo "MariaDB 10.11 (module)"; else
-  dev "MariaDB-module 10.11 niet beschikbaar; standaardversie van AlmaLinux 8 gebruikt"; fi
+mariadb_repo() {  # mariadb_repo <baseurl>: repository met vastgezette sleutel
+  cat > /etc/yum.repos.d/mariadb-test.repo <<EOR
+[mariadb-test]
+name=MariaDB ${MARIADB_SERIES} Community (test-VM)
+baseurl=$1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-MariaDB-test
+gpgcheck=1
+repo_gpgcheck=0
+module_hotfixes=1
+enabled=1
+EOR
+}
+MDB=""
+if "${CURL[@]}" -o "$W/mariadb-key.asc" "$MARIADB_KEY_URL"; then
+  k="$(mktemp -d)"
+  fprs="$(gpg --homedir "$k" --batch --with-colons --show-keys "$W/mariadb-key.asc" 2>/dev/null | awk -F: '$1=="fpr"{print $10}')"
+  if printf '%s\n' "$fprs" | grep -qx "$MARIADB_SIGNER"; then
+    # Alleen de vastgezette sleutel wordt vertrouwd, ook als het bestand er meer bevat.
+    gpg --homedir "$k" --batch --quiet --import "$W/mariadb-key.asc" 2>/dev/null
+    gpg --homedir "$k" --batch --armor --export "$MARIADB_SIGNER" > /etc/pki/rpm-gpg/RPM-GPG-KEY-MariaDB-test
+    for base in $MARIADB_REPOS; do
+      mariadb_repo "$base"
+      dnf clean metadata > /dev/null 2>&1 || true
+      if timeout 900 dnf -y -q --setopt=install_weak_deps=False install MariaDB-server MariaDB-client; then
+        MDB="$base"; break
+      fi
+      echo "MariaDB ${MARIADB_SERIES} niet te installeren vanaf $base"
+    done
+  else
+    echo "::warning::sleutelbestand van MariaDB bevat de vastgezette sleutel $MARIADB_SIGNER niet"
+  fi
+else
+  echo "::warning::sleutel van MariaDB niet op te halen"
+fi
+if [ -n "$MDB" ]; then
+  # De handtekening staat afhankelijk van het pakket in een van deze vier velden.
+  sig="$(rpm -q --qf '%|RSAHEADER?{%{RSAHEADER:pgpsig}}:{%|DSAHEADER?{%{DSAHEADER:pgpsig}}:{%|SIGPGP?{%{SIGPGP:pgpsig}}:{%|SIGGPG?{%{SIGGPG:pgpsig}}:{geen}|}|}|}|' MariaDB-server)"
+  echo "MariaDB-server $(rpm -q --qf '%{VERSION}-%{RELEASE}' MariaDB-server), ondertekend: $sig"
+  want="$(printf '%s' "$MARIADB_SIGNER" | tail -c 16)"
+  printf '%s\n' "$sig" | grep -qi "key id ${want}\$" \
+    || { echo "::error::MariaDB-server is niet ondertekend met de vastgezette sleutel"; exit 1; }
+  rpm -q MariaDB-server --qf '%{VERSION}\n' | grep -q "^${MARIADB_SERIES}\." \
+    || { echo "::error::geïnstalleerde MariaDB is niet ${MARIADB_SERIES}"; exit 1; }
+  dev "MariaDB $(rpm -q --qf '%{VERSION}' MariaDB-server) Community uit de repository van MariaDB ($MDB); DA01 gebruikt MariaDB 10.6 Enterprise, dat niet identiek is aan Community (eigen releases, backports en plugins)"
+else
+  rm -f /etc/yum.repos.d/mariadb-test.repo
+  annotate warning "MariaDB" "MariaDB ${MARIADB_SERIES} Community was niet te installeren; de test gebruikt MariaDB uit AlmaLinux 8 (AppStream)"
+  if dnf -y -q module enable mariadb:10.11 > /dev/null 2>&1; then
+    dev "MariaDB ${MARIADB_SERIES} Community niet beschikbaar; MariaDB 10.11 uit AppStream gebruikt (DA01: 10.6 Enterprise)"
+  else
+    dev "MariaDB ${MARIADB_SERIES} Community niet beschikbaar; standaardversie van AlmaLinux 8 gebruikt (DA01: 10.6 Enterprise)"
+  fi
+  dnf_install mariadb-server
+fi
 dnf -y -q module enable php:8.2 > /dev/null
 dev "PHP 8.2 uit AppStream in plaats van de door CustomBuild gebouwde PHP 8.4 (Roundcube 1.7 ondersteunt beide)"
 dev "Apache met php-fpm uit AppStream in plaats van de door CustomBuild gebouwde webserver"
-dnf_install mariadb-server httpd php-fpm php-cli php-mbstring php-intl php-xml php-mysqlnd php-pdo php-gd php-process \
+dnf_install httpd php-fpm php-cli php-mbstring php-intl php-xml php-mysqlnd php-pdo php-gd php-process \
   php-opcache php-ldap
 dnf -y -q install php-pecl-zip > /dev/null 2>&1 || dev "php-pecl-zip niet beschikbaar; zipdownload-plugin zonder ZIP"
 systemctl enable --now mariadb php-fpm > /dev/null
+mysql -N -e 'SELECT VERSION()' | sed 's/^/MariaDB actief: /'
 echo "::endgroup::"
 
 echo "::group::Roundcube ${ROUNDCUBE_VERSION}"

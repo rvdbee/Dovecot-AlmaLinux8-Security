@@ -3,14 +3,26 @@
 niets, installeert niets en herstart niets. Commando's die hier worden
 uitgevoerd zijn alleen-lezen (versie-opvragingen, rpm -q, doveconf -n,
 systemctl show, ss, getenforce, ldconfig -p)."""
+import glob
 import os
 import re
 
-from .common import DOVECOT, DOVECONF, read_text, run, which
+from .common import DOVECOT, DOVECONF, read_text, run, sha256_file, which
 
 # Dovecot-bibliotheken en -modules: /usr/lib64/dovecot op AlmaLinux 8 (de
 # config.site van het systeem zet libdir op lib64), /usr/lib/dovecot elders.
 LIB_DIRS = ("/usr/lib64/dovecot", "/usr/lib/dovecot")
+# Alle uitvoerbare code van Dovecot: bibliotheken en modules, de
+# serviceprogramma's en de opdrachten.
+CODE_TREES = ("usr/lib64/dovecot", "usr/lib/dovecot", "usr/libexec/dovecot")
+CODE_FILES = ("usr/sbin/dovecot", "usr/bin/doveadm", "usr/bin/doveconf", "usr/bin/dsync", "usr/bin/dovecot-sysreport",
+              "usr/bin/sievec", "usr/bin/sieve-dump", "usr/bin/sieve-test", "usr/bin/sieve-filter")
+# Instellingen die modules bij naam laden. Daarnaast laadt Dovecot ALLES in
+# de mappen settings/, auth/, dict/ en doveadm/ onder de bibliotheekmap
+# (module_dir_load zonder namenlijst), en op verzoek van een instelling
+# bestandssysteem-, SSL-, dcrypt- en var_expand-modules uit de hoofdmap.
+PLUGIN_SETTINGS = ("mail_plugins", "sieve_plugins", "login_plugins")
+PLUGIN_DIR_SETTINGS = {"mail_plugin_dir": "", "login_plugin_dir": "/login", "sieve_plugin_dir": "/sieve"}
 DA_DIR = "/usr/local/directadmin"
 CB_DIR = DA_DIR + "/custombuild"
 
@@ -142,16 +154,114 @@ def setting_keys(entries):
 
 
 def active_plugins(entries):
-    """Actieve mail- en Sieve-plugins: {naam: [context, ...]}."""
+    """Actieve mail-, Sieve- en login-plugins op elk niveau van de
+    configuratie (globaal, per protocol, per filter, in userdb-velden):
+    {naam: [context, ...]}."""
     plugins = {}
+
+    def add(name, scope):
+        name = name.strip().lstrip("+")
+        if name:
+            plugins.setdefault(name, []).append(scope)
+
     for path, k, v in entries:
-        scope = " / ".join(path[:-1]) or "globaal"
-        if path and path[-1] in ("mail_plugins", "sieve_plugins") and (v or "").lower() == "yes":
-            plugins.setdefault(k, []).append(scope)
-        elif k in ("mail_plugins", "sieve_plugins") and v and v.lower() not in ("yes", "no"):
-            for n in v.replace("$mail_plugins", "").replace("$SET:mail_plugins", "").split():
-                plugins.setdefault(n, []).append(" / ".join(path) or "globaal")
+        if path and path[-1] in PLUGIN_SETTINGS:
+            # blokvorm: mail_plugins { quota = yes }
+            if (v or "").lower() == "yes":
+                add(k, " / ".join(path[:-1]) or "globaal")
+            continue
+        base, _, sub = k.partition("/")
+        if base.lstrip("+") not in PLUGIN_SETTINGS:
+            continue
+        scope = " / ".join(path) or "globaal"
+        if sub:
+            # mail_plugins/quota = yes (ook als userdb-veld in de configuratie)
+            if (v or "").lower() not in ("no", ""):
+                add(sub, scope)
+        elif v and v.lower() not in ("yes", "no"):
+            for n in v.replace("$mail_plugins", "").replace("$SET:mail_plugins", "").replace(",", " ").split():
+                add(n, scope)
     return plugins
+
+
+def plugin_dir_overrides(entries, libdir):
+    """Instellingen die Dovecot modules uit een ANDERE map laten laden dan
+    de map die het artifact vervangt: [(context, instelling, waarde)]."""
+    res = []
+    for path, k, v in entries:
+        if k in PLUGIN_DIR_SETTINGS and v and libdir and \
+                os.path.normpath(v) != os.path.normpath(libdir + PLUGIN_DIR_SETTINGS[k]):
+            res.append((" / ".join(path) or "globaal", k, v))
+    return res
+
+
+def dynamic_plugin_sources(entries):
+    """Plaatsen waar plugin-instellingen uit een bron komen die niet statisch
+    te beoordelen is (een SQL- of LDAP-query of een sjabloon dat een
+    plugin-instelling teruggeeft): [(context, instelling)]. Alleen namen."""
+    res = []
+    for path, k, v in entries:
+        if not v or k.partition("/")[0].lstrip("+") in PLUGIN_SETTINGS or k in PLUGIN_DIR_SETTINGS:
+            continue
+        if path and path[-1] in PLUGIN_SETTINGS:
+            continue
+        if re.search(r'\b(mail|sieve|login)_plugin(s|_dir)\b', v):
+            res.append((" / ".join(path) or "globaal", k))
+    return res
+
+
+def passwd_files(entries):
+    """passwd-bestanden waaruit Dovecot gebruikers leest: de paden uit de
+    configuratie (variabelen als jokerteken) en de DirectAdmin-indeling."""
+    pats = set(["/etc/virtual/*/passwd"])
+    for path, k, v in entries:
+        if k == "passwd_file_path" and v and v.startswith("/"):
+            pats.add(re.sub(r'%\{[^}]*\}|%[A-Za-z]', '*', v))
+    files = set()
+    for p in pats:
+        files.update(f for f in glob.glob(p) if os.path.isfile(f))
+    return sorted(files)
+
+
+def userdb_plugin_overrides(files):
+    """Plugin-instellingen per gebruiker in de extra velden van
+    passwd-bestanden (userdb_<instelling>=<waarde>). Geeft
+    ({instelling: {pluginnamen}}, {instelling: aantal accounts}, onleesbaar).
+
+    Gelezen wordt alleen wat ná het zevende veld staat. Gebruikersnamen,
+    wachtwoordhashes en andere velden worden niet bewaard of getoond."""
+    names, counts, unreadable = {}, {}, 0
+    for fn in files:
+        try:
+            with open(fn, "rb") as f:
+                data = f.read().decode("utf-8", "replace")
+        except (IOError, OSError):
+            unreadable += 1
+            continue
+        for line in data.splitlines():
+            if "userdb_" not in line or line.startswith("#"):
+                continue
+            extra = ":".join(line.split(":")[7:])
+            seen = set()
+            for tok in extra.split():
+                key, eq, val = tok.partition("=")
+                if not key.startswith("userdb_") or "plugin" not in key:
+                    continue
+                key = key[len("userdb_"):]
+                base, _, sub = key.partition("/")
+                base = base.lstrip("+")
+                s = names.setdefault(base, set())
+                if base in PLUGIN_DIR_SETTINGS:
+                    s.add(val)
+                elif sub:
+                    if val.lower() not in ("no", ""):
+                        s.add(sub.lstrip("+"))
+                else:
+                    s.update(n.lstrip("+") for n in val.replace(",", " ").split() if n.lstrip("+"))
+                seen.add(base)
+            for base in seen:
+                counts[base] = counts.get(base, 0) + 1
+    return names, counts, unreadable
 
 
 def setting(entries, key, path=None):
@@ -194,6 +304,53 @@ def plugin_module(name, modules):
     return [m for m in modules if pat.search(m)]
 
 
+def is_code(rel):
+    """Hoort dit pad (relatief aan /) bij de uitvoerbare Dovecot-code?"""
+    return rel in CODE_FILES or rel.startswith(tuple(t + "/" for t in CODE_TREES))
+
+
+def code_files(root="/"):
+    """Alle bestanden op de plaatsen waar Dovecot-code staat (relatief aan
+    /): programma's, bibliotheken en modules, ook in submappen."""
+    res = set()
+    for t in CODE_TREES:
+        base = os.path.join(root, t)
+        for dp, dns, fns in os.walk(base):
+            for n in fns + [d for d in dns if os.path.islink(os.path.join(dp, d))]:
+                res.add(os.path.relpath(os.path.join(dp, n), root))
+    for f in CODE_FILES:
+        if os.path.lexists(os.path.join(root, f)):
+            res.add(f)
+    return sorted(res)
+
+
+def is_elf(path):
+    """Gecompileerde code (programma, bibliotheek of module)? Een symlink
+    telt als zijn doel. Een onleesbaar bestand telt voor de zekerheid mee."""
+    try:
+        if not os.path.isfile(path):
+            return False
+        with open(path, "rb") as f:
+            return f.read(4) == b"\x7fELF"
+    except (IOError, OSError):
+        return True
+
+
+def foreign_code(artifact_files, root="/"):
+    """Gecompileerde Dovecot-code op de server die NIET uit het artifact
+    komt: (gecompileerd, overig). Beide builds dragen dezelfde ABI-versie,
+    terwijl de indeling van interne structuren verschilt; Dovecot laadt een
+    module van de andere build dus zonder enige melding. Onze tijdelijke
+    bestanden tellen niet mee."""
+    known = set(artifact_files)
+    elf, other = [], []
+    for rel in code_files(root):
+        if rel in known or _TMP_NAME.match(os.path.basename(rel)):
+            continue
+        (elf if is_elf(os.path.join(root, rel)) else other).append(rel)
+    return elf, other
+
+
 def listening():
     """Luisterende TCP-poorten en unix-sockets van dovecot."""
     ports, sockets = set(), set()
@@ -220,18 +377,104 @@ def master_pid():
     return None
 
 
+_PROGRAM = re.compile(r'^/usr/(sbin/dovecot|bin/(doveadm|doveconf|dsync|sievec|sieve-dump|sieve-test|sieve-filter)|'
+                      r'libexec/dovecot/.+)$')
+_TMP_NAME = re.compile(r'^\.da8new\.[0-9A-Za-z-]+\.')
+_LIB_PREFIXES = tuple(d + "/" for d in LIB_DIRS)
+
+
+def _proc_path(path):
+    """Pad uit /proc zonder ' (deleted)' en zonder onze tijdelijke naam.
+    Geeft (pad, verouderd): verouderd betekent dat het bestand waarmee het
+    proces draait niet meer onder die naam op schijf staat."""
+    stale = path.endswith(" (deleted)")
+    if stale:
+        path = path[:-len(" (deleted)")]
+    d, n = os.path.split(path)
+    m = _TMP_NAME.match(n)
+    if m:
+        path, stale = os.path.join(d, n[m.end():]), True
+    return path, stale
+
+
 def dovecot_processes():
+    """Alle processen die Dovecot-code uitvoeren: [(pid, programma,
+    verouderd)].
+
+    Een proces telt mee als het programma zelf een Dovecot-programma is (ook
+    doveadm, doveconf, dsync en de Sieve-opdrachten, die buiten de service om
+    draaien) of als het een bibliotheek of module uit de Dovecot-map heeft
+    geladen. 'verouderd': het programma of een geladen Dovecot-bibliotheek
+    staat niet meer op schijf (vervangen of verwijderd terwijl het draaide)."""
     res = []
+    me = os.getpid()
     for pid in os.listdir("/proc"):
-        if not pid.isdigit():
+        if not pid.isdigit() or int(pid) == me:
             continue
         try:
             exe = os.readlink("/proc/%s/exe" % pid)
         except OSError:
             continue
-        if "/dovecot" in exe:
-            res.append((int(pid), exe))
+        path, stale = _proc_path(exe)
+        ours = bool(_PROGRAM.match(path))
+        try:
+            with open("/proc/%s/maps" % pid, "rb") as f:
+                maps = f.read().decode("utf-8", "replace")
+        except (IOError, OSError):
+            maps = ""
+        for line in maps.splitlines():
+            i = line.find("/")
+            if i < 0 or not line.startswith(_LIB_PREFIXES, i):
+                continue
+            ours = True
+            if _proc_path(line[i:])[1]:
+                stale = True
+        if ours:
+            res.append((int(pid), path, stale))
     return res
+
+
+def is_command(prog):
+    """Losse opdracht (doveadm, doveconf, dsync, sieve-*) in plaats van een
+    proces van de service."""
+    return prog.startswith("/usr/bin/")
+
+
+def service_processes(procs=None):
+    """Dovecot-processen zonder de losse opdrachten."""
+    return [p for p in (dovecot_processes() if procs is None else procs) if not is_command(p[1])]
+
+
+def _ppid(pid):
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return int(f.read().decode("utf-8", "replace").rsplit(")", 1)[1].split()[1])
+    except (IOError, OSError, ValueError, IndexError):
+        return None
+
+
+def standalone_processes(procs=None):
+    """Dovecot-processen die niet bij de service horen (geen nakomeling van
+    het masterproces), bijvoorbeeld een doveadm- of dsync-opdracht uit cron
+    of van een beheerder. 'systemctl stop dovecot' stopt die niet."""
+    master = master_pid()
+    res = []
+    for pid, prog, stale in (dovecot_processes() if procs is None else procs):
+        p, hops = pid, 0
+        while p not in (None, 0, 1, master) and hops < 64:
+            p, hops = _ppid(p), hops + 1
+        if master is None or p != master:
+            res.append((pid, prog, stale))
+    return res
+
+
+def describe_processes(procs, limit=8):
+    """Korte, niet-gevoelige omschrijving: programmanaam en pid."""
+    out = ["%s (pid %d%s)" % (os.path.basename(prog), pid, ", verouderd" if stale else "")
+           for pid, prog, stale in procs[:limit]]
+    if len(procs) > limit:
+        out.append("en %d andere" % (len(procs) - limit))
+    return ", ".join(out)
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +540,33 @@ def custombuild_cache():
     except OSError:
         pass
     return sorted(res)
+
+
+SOURCE_ARCHIVE_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.(gz|bz2|xz)$')
+
+
+def source_archives(expected):
+    """De bronarchieven in de cache van CustomBuild, vergeleken met de
+    SHA-256 van de ondertekende releases waaruit het artifact is gebouwd
+    ('bronarchieven' in artifact.json: naam -> SHA-256). Alleen lezen.
+
+    Geeft een lijst (naam, toestand, gevonden SHA-256). De toestand is
+    'gelijk', 'afwijkend', 'ontbreekt' of 'onleesbaar'."""
+    res = []
+    for name in sorted(expected or {}):
+        if not SOURCE_ARCHIVE_NAME.match(name):
+            continue
+        path = os.path.join(CB_DIR, "cache", name)
+        if not os.path.isfile(path):
+            res.append((name, "ontbreekt", None))
+            continue
+        try:
+            got = sha256_file(path)
+        except (IOError, OSError):
+            res.append((name, "onleesbaar", None))
+            continue
+        res.append((name, "gelijk" if got == str(expected[name]).lower() else "afwijkend", got))
+    return res
 
 
 def custombuild_activity(exclude_pids=()):
