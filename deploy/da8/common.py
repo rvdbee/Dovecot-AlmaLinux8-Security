@@ -240,6 +240,37 @@ def fsync_dir(path):
         os.close(fd)
 
 
+def syncfs_of(paths):
+    """Schrijft in één keer alles weg wat op de bestandssystemen van deze
+    paden nog in het geheugen staat (syncfs). Dat is veel sneller dan een
+    fsync per bestand, die elk een eigen journaalronde kost. Het is alleen
+    een versnelling: de fsync per bestand daarna blijft de controle, en een
+    fout hier wordt daarom genegeerd."""
+    seen = set()
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.syncfs
+    except (ImportError, OSError, AttributeError):
+        return 0
+    n = 0
+    for p in paths:
+        try:
+            dev = os.stat(p).st_dev
+            if dev in seen:
+                continue
+            seen.add(dev)
+            fd = os.open(p, os.O_RDONLY)
+            try:
+                if fn(fd) == 0:
+                    n += 1
+            finally:
+                os.close(fd)
+        except OSError:
+            continue
+    return n
+
+
 def fsync_tree(root):
     """Alle gewone bestanden en mappen onder root, en root zelf."""
     for dp, dns, fns in os.walk(root):

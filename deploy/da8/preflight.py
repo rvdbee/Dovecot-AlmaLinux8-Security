@@ -256,9 +256,21 @@ def run_preflight(art=None, sanitizer=None):
                        "bestanden zonder melding laden (automatisch uit auth/, dict/, doveadm/ en settings/, en "
                        "anders zodra een instelling ze noemt). NIET INSTALLEREN; eerst uitzoeken waar ze vandaan komen:")
             det += ["/" + m for m in foreign[:40]]
+            progs = [m for m in foreign if m.startswith(("usr/sbin/", "usr/bin/", "usr/libexec/dovecot/"))]
+            if progs:
+                det.append("Hiervan zijn losse programma's (geen modules): %s. CustomBuild bouwt bijvoorbeeld "
+                           "maildirlock apart tegen de Dovecot-bibliotheken. Zo'n programma zou na de installatie de "
+                           "nieuwe bibliotheken gebruiken; of dat veilig is, hangt af van de functies die het "
+                           "aanroept. Zie docs/productie-gereedheid.md (ABI, losse programma's)."
+                           % ", ".join("/" + m for m in progs[:10]))
         if other:
             det.append("overige bestanden (geen gecompileerde code) op deze plaatsen; blijven ongewijzigd staan:")
             det += ["/" + m for m in other[:20]]
+            if any(os.path.basename(m) == "decode2text.sh" for m in other):
+                det.append("decode2text.sh hoort bij de huidige build en zit niet meer in de gepatchte build "
+                           "(CVE-2025-59031: het script is onveilig en wordt niet meer geleverd). Het blijft staan "
+                           "en wordt alleen gebruikt als de configuratie ernaar verwijst (FTS-decoder); zie "
+                           "docs/productie-gereedheid.md.")
         rep.add("modules", "Programma's, bibliotheken en modules op de server die niet in het artifact zitten",
                 FAIL if foreign else (INFO if other else PASS), det or "geen")
     procs = inv.dovecot_processes()

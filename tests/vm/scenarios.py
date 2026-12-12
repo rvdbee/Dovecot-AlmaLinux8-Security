@@ -180,20 +180,67 @@ UNLINK, RENAME, FSYNC = "unlink,unlinkat", "rename,renameat,renameat2", "fsync,f
 SYSCALL_NR = {"unlink": (87, 263), "rename": (82, 264, 316), "fsync": (74, 75)}
 
 
+def strace_opts(path, calls, what):
+    return ["-o", "/dev/null", "-P", path, "-e", "trace=%s,%s,%s" % (UNLINK, RENAME, FSYNC),
+            "-e", "inject=%s:%s:when=1" % (calls, what)]
+
+
 def strace(path, calls, what, cmd):
     """Laat strace ingrijpen bij de eerste systeemaanroep uit <calls> op
     <path>. what: 'signal=SIGKILL' (hard beëindigen), 'error=EIO' (de aanroep
     mislukt) of 'delay_enter=<microseconden>' (de aanroep wordt opgehouden).
-    Alleen het script zelf wordt gevolgd, niet de opdrachten die het start."""
-    return ["strace", "-o", "/dev/null", "-P", path, "-e", "trace=%s,%s,%s" % (UNLINK, RENAME, FSYNC),
-            "-e", "inject=%s:%s:when=1" % (calls, what)] + list(cmd)
+    Alleen het script zelf wordt gevolgd, niet de opdrachten die het start.
+
+    Let op: strace vergelijkt <path> bij rename() alleen met het EERSTE
+    argument (het bronpad), niet met het doel. Voor het plaatsen van een
+    nieuw bestand (tijdelijke naam -> doel) is dus de tijdelijke naam nodig,
+    en die bevat het installatie-id: zie run_trigger(attach=...)."""
+    return ["strace"] + strace_opts(path, calls, what) + list(cmd)
+
+
+def tracer_pid(pid):
+    try:
+        with open("/proc/%d/status" % pid) as f:
+            for line in f:
+                if line.startswith("TracerPid:"):
+                    return int(line.split()[1])
+    except (IOError, OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+ATTACH = {}  # hoe het koppelen van strace bij de laatste run_trigger(attach=...) is verlopen
+
+
+def _attach(p, spec, id0):
+    """Koppelt strace aan het lopende script zodra dat zijn installatie-id
+    heeft vastgelegd (status 'voorbereiden', ruim vóór de omschakeling: de
+    back-up moet dan nog gemaakt worden). Pas dan is de tijdelijke naam
+    bekend waaronder het nieuwe bestand naast zijn doel wordt klaargezet.
+    Geeft het strace-proces, of None zolang het id er nog niet is."""
+    dst, calls, what = spec
+    iid = state().get("install_id")
+    if not iid or iid == id0:
+        return None
+    tmp = fl.tmp_name(dst, iid)
+    t = subprocess.Popen(["strace", "-p", str(p.pid)] + strace_opts(tmp, calls, what), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t_end = time.time() + 20
+    while time.time() < t_end and p.poll() is None and t.poll() is None and tracer_pid(p.pid) != t.pid:
+        time.sleep(0.005)
+    ATTACH.update({"gekoppeld": tracer_pid(p.pid) == t.pid, "pad": tmp, "status": state().get("status"),
+                   "master": os.path.lexists(MASTER)})
+    return t
 
 
 _TRACEE = {}
 
 
 def tracee(p):
-    """Pid van het script dat onder strace draait (het enige kind van strace)."""
+    """Pid van het script dat onder strace draait: het enige kind van strace,
+    of het proces zelf als strace er later aan is gekoppeld."""
+    if os.path.basename(p.args[0]) != "strace":
+        return p.pid
     if p.pid in _TRACEE:
         return _TRACEE[p.pid]
     for name in os.listdir("/proc"):
@@ -250,18 +297,30 @@ def output_has(text):
     return cond
 
 
-def run_trigger(cmd, condition, action, env=None, timeout=1500, after=0.0):
+def run_trigger(cmd, condition=None, action=None, env=None, timeout=1500, after=0.0, attach=None):
     """Start cmd en voert action(proces) één keer uit zodra condition(proces)
     waar is (elke 2 ms gecontroleerd), eventueel na <after> seconden. Geeft
-    (exitcode, uitvoer, moment van de actie of None)."""
+    (exitcode, uitvoer, moment van de actie of None).
+
+    attach=(doelpad, systeemaanroepen, ingreep): strace wordt aan het lopende
+    script gekoppeld en grijpt in bij de eerste van die systeemaanroepen op
+    de tijdelijke naam van <doelpad> (zie _attach). ATTACH meldt daarna of het
+    koppelen op tijd is gelukt."""
     e = dict(os.environ)
     e.update(env or {})
-    fired = None
+    fired, tracer = None, None
+    ATTACH.clear()
+    id0 = state().get("install_id")
     with open(TRIGGER_OUT, "wb") as fo:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fo, stderr=subprocess.STDOUT, env=e)
         t_end = time.time() + timeout
         while p.poll() is None and time.time() < t_end:
-            if fired is not None:
+            if attach is not None and tracer is None:
+                tracer = _attach(p, attach, id0)
+                if tracer is None:
+                    time.sleep(0.01)
+                    continue
+            if fired is not None or condition is None:
                 time.sleep(0.1)
                 continue
             try:
@@ -278,8 +337,22 @@ def run_trigger(cmd, condition, action, env=None, timeout=1500, after=0.0):
         if p.poll() is None:
             p.kill()
         rc = p.wait()
+        if tracer is not None:
+            try:
+                tracer.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                tracer.kill()
+                tracer.wait()
     with open(TRIGGER_OUT, encoding="utf-8", errors="replace") as f:
         return rc, f.read(), fired
+
+
+def attached(sc):
+    """Controle van de test zelf: strace was op tijd gekoppeld (vóór de
+    omschakeling), anders zegt het scenario niets."""
+    return sc.check(bool(ATTACH.get("gekoppeld")) and ATTACH.get("status") == "voorbereiden" and ATTACH.get("master"),
+                    "strace op tijd gekoppeld, vóór de omschakeling (controle van de test zelf; status '%s')"
+                    % ATTACH.get("status"))
 
 
 def run_in_pty(cmd, condition, timeout=900):
@@ -494,7 +567,39 @@ class Scenario(object):
         log("==> %s: %s (%.0f s)" % (self.sid, "PASS" if ok else "FAIL", time.time() - t0))
 
 
-def run_scenario(sid, title, fn, kind="echt"):
+IN_PROGRESS = ("voorbereiden", "omschakelen", "terugzetten", "rollback-mislukt")
+
+
+def at_reference():
+    return version() == REF_VERSION and active() and state().get("status") not in IN_PROGRESS + ("geïnstalleerd",)
+
+
+def ensure_start(sc, start):
+    """Elk scenario begint in een bekende toestand, zodat één mislukt
+    scenario de volgende niet meesleept. 'referentie': de referentiebuild
+    draait en er is geen installatie bezig of afgerond; zo niet, dan wordt
+    eerst teruggezet met het op de server bewaarde rollback-script (dat telt
+    niet als fout van dit scenario, wel als melding). 'geïnstalleerd': de
+    nieuwe build is geïnstalleerd door het scenario ervoor."""
+    if start == "referentie":
+        if at_reference():
+            return True
+        log("    LET OP: de VM staat niet in de uitgangstoestand (versie %s, status '%s'); eerst terugzetten"
+            % (version(), state().get("status")))
+        path = os.path.join(STATE, "deploy", "rollback-da8-security.sh")
+        if os.path.isfile(path):
+            rc, out = sh([path, "--apply", "--yes"], timeout=1800)
+            log("    rollback-script: rc %d" % rc)
+        return sc.check(at_reference(), "uitgangstoestand hersteld vóór dit scenario (versie %s, status '%s')"
+                        % (version(), state().get("status")))
+    if start == "geïnstalleerd":
+        return sc.check(version() == NEW_VERSION and state().get("status") == "geïnstalleerd",
+                        "uitgangstoestand: de nieuwe build is geïnstalleerd door het vorige scenario (versie %s, "
+                        "status '%s')" % (version(), state().get("status")))
+    return True
+
+
+def run_scenario(sid, title, fn, kind="echt", start="referentie"):
     if MODE != "hoofd":
         return
     log("")
@@ -502,6 +607,14 @@ def run_scenario(sid, title, fn, kind="echt"):
     sc = Scenario(sid, title, kind)
     t0 = time.time()
     output = ""
+    try:
+        if not ensure_start(sc, start):
+            sc.done(t0, "")
+            return
+    except Exception as e:  # noqa
+        sc.check(False, "uitgangstoestand niet te bepalen: %s: %s" % (type(e).__name__, e))
+        sc.done(t0, "")
+        return
     LOG_OFFSETS.clear()
     LOG_OFFSETS.update(log_offsets())
     try:
@@ -558,8 +671,9 @@ if MODE == "hoofd":
 def build_counts():
     """(nieuw, oud) onder de bestanden die tussen de builds verschillen."""
     live = fl.manifest(CHANGED)
-    new = sum(1 for r in CHANGED if live.get(r, {}).get("sha256") == ARTO.manifest[r])
-    old = sum(1 for r in CHANGED if live.get(r, {}).get("sha256") == S0[r].get("sha256"))
+    # Een ontbrekend bestand (weggehaald programma) staat als None in het manifest.
+    new = sum(1 for r in CHANGED if (live.get(r) or {}).get("sha256") == ARTO.manifest[r])
+    old = sum(1 for r in CHANGED if (live.get(r) or {}).get("sha256") == S0[r].get("sha256"))
     return new, old
 
 
@@ -649,10 +763,17 @@ def sc_preflight(sc):
     st = dict((c["id"], c["status"]) for c in d.get("controles", []))
     sc.check(st.get("custombuild-versies") == "WARNING", "waarschuwt voor vastgezette dovecot 2.4.1 in custom_versions.txt")
     sc.check(st.get("plugins") == "PASS" and st.get("fts") == "PASS", "plugins aanwezig, FTS niet in gebruik")
-    sc.check(st.get("modules") == "PASS" and st.get("plugins-per-gebruiker") == "PASS" and st.get("processen") == "PASS",
+    # decode2text.sh hoort bij de referentiebuild en zit niet meer in de
+    # gepatchte build (CVE-2025-59031): geen gecompileerde code, dus INFO.
+    old_script = os.path.exists("/usr/libexec/dovecot/decode2text.sh")
+    sc.check(st.get("modules") == ("INFO" if old_script else "PASS") and st.get("plugins-per-gebruiker") == "PASS"
+             and st.get("processen") == "PASS",
              "geen vreemde modules, geen plugin-instellingen per gebruiker, geen processen buiten de service "
              "(modules %s, per gebruiker %s, processen %s)" % (st.get("modules"), st.get("plugins-per-gebruiker"),
                                                                 st.get("processen")))
+    if old_script:
+        sc.check("decode2text.sh" in text and "CVE-2025-59031" in text,
+                 "het achterblijvende script decode2text.sh wordt genoemd, met de reden (CVE-2025-59031)")
     sc.check("geen bewijs van volledige productiecompatibiliteit" in text, "disclaimer aanwezig")
     shutil.copy(rep, os.path.join(OUT, "preflight-rapport.txt"))
     shutil.copy(js, os.path.join(OUT, "preflight.json"))
@@ -727,6 +848,32 @@ def sc_foreign_module(sc):
     return out + "\n" + out2
 
 
+FOREIGN_PROG = "/usr/libexec/dovecot/maildirlock"
+
+
+def sc_foreign_program(sc):
+    """Een los programma dat tegen de Dovecot-bibliotheken is gelinkt en niet
+    uit het artifact komt, op de plaats waar CustomBuild zijn eigen
+    maildirlock zou kunnen neerzetten. Hier een kopie van een programma van
+    de referentiebuild. Ook dat is NO-GO, met een eigen toelichting."""
+    pid = master_pid()
+    sc.check(not os.path.lexists(FOREIGN_PROG), "het artifact en de referentiebuild hebben zelf geen maildirlock")
+    shutil.copy2("/usr/bin/doveconf", FOREIGN_PROG)
+    try:
+        rc, out, st = preflight_status()
+        sc.check(rc == 2 and st.get("modules") == "FAIL",
+                 "preflight: FAIL op het losse programma (rc %d, controle %s)" % (rc, st.get("modules")))
+        sc.check(re.search(r"losse programma's[^\n]*%s" % re.escape(FOREIGN_PROG), out) is not None,
+                 "het programma wordt met zijn pad genoemd als los programma, met verwijzing naar de beoordeling")
+        rc2, out2 = sh(install_cmd(), timeout=1800)
+        sc.check(rc2 == 2 and "Installatie geblokkeerd door de preflight" in out2,
+                 "installatie geweigerd (rc %d)" % rc2)
+    finally:
+        os.unlink(FOREIGN_PROG)
+    unchanged(sc, pid)
+    return out + "\n" + out2
+
+
 def sc_user_plugin(sc):
     """Een plugin die alleen voor één gebruiker is ingesteld (extra veld in
     een passwd-bestand) en die het artifact niet heeft."""
@@ -776,6 +923,8 @@ def sc_stale_process(sc):
 
 run_scenario("abi-vreemde-module", "ABI: module die niet uit het artifact komt blokkeert de installatie",
              sc_foreign_module)
+run_scenario("abi-los-programma", "ABI: los programma dat tegen de Dovecot-bibliotheken is gelinkt (zoals een eigen "
+             "maildirlock van CustomBuild)", sc_foreign_program)
 run_scenario("abi-plugin-per-gebruiker", "ABI: plugin die alleen per gebruiker is ingesteld en in het artifact "
              "ontbreekt", sc_user_plugin)
 run_scenario("abi-oud-proces", "ABI: proces dat met een vervangen programma draait wordt gevonden",
@@ -884,8 +1033,27 @@ def sc_missing_lib(sc):
     art, h = variant("missing-lib", mutate)
     sc.check(os.path.exists("/" + META.get("libdir", "usr/lib64/dovecot") + "/libdovecot-storage.so.0"),
              "de oude libdovecot-storage staat nog op het systeem (zou een ontbrekende nieuwe kunnen maskeren)")
-    return blocked(sc, art, h, expect_text=r"(ontbrek|not found|niet gevonden)[^\n]*libdovecot-storage|"
-                                           r"libdovecot-storage[^\n]*(ontbrek|not found|niet gevonden)")
+    # Eerste vangnet: de oude bibliotheek op de server zit niet in dit
+    # artifact en is dus code van een andere build (preflight, FAIL).
+    out = blocked(sc, art, h, expect_text=r"niet uit dit artifact[\s\S]{0,1500}libdovecot-storage\.so")
+    # Tweede vangnet, los getest: in de privé mount-namespace is de oude
+    # bibliotheek onzichtbaar en vindt ldd de ontbrekende.
+    a = Artifact(art)
+    a.verify_digest(h)
+    a.scan()
+    a.inspect()
+    dest = os.path.join(WORK, "ns-missing-lib")
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    try:
+        a.extract(dest)
+        ok, lines, _ = dinst.ns_validate(a)
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+    sc.check(not ok and any("ontbrekende bibliotheek" in l and "libdovecot-storage" in l for l in lines),
+             "ook de geïsoleerde validatie vindt de ontbrekende bibliotheek (%s)" % "; ".join(lines)[:300])
+    unchanged(sc)
+    return out + "\n" + "\n".join(lines)
 
 
 def sc_config_error(sc):
@@ -1158,8 +1326,11 @@ def sc_replace_error(sc):
 def sc_rename_error(sc):
     """Halverwege het plaatsen van de bibliotheken mislukt één rename() met
     EIO: een deel is dan al nieuw, de rest nog oud."""
-    return failing_install(sc, "Fout tijdens het vervangen van bestanden",
-                           cmd=strace(MIDDLE, RENAME, "error=EIO", install_cmd("--observe", "5", *TEST_ACCOUNT)))
+    rc, out, _ = run_trigger(install_cmd("--observe", "5", *TEST_ACCOUNT), attach=(MIDDLE, RENAME, "error=EIO"),
+                             timeout=1800)
+    attached(sc)
+    sc.check("bibliotheken en modules" in out, "de fout trad op bij het plaatsen van de bibliotheken en modules")
+    return rolled_back(sc, rc, out, "Fout tijdens het vervangen van bestanden")
 
 
 def sc_sigterm_switch(sc):
@@ -1216,7 +1387,13 @@ run_scenario("opdracht-bij-stoppen", "doveadm-opdracht start terwijl Dovecot wor
 
 
 def killed(sc, path, calls, where, expect_mixed=False, extra_checks=False):
-    rc, out = sh(strace(path, calls, "signal=SIGKILL", install_cmd()), timeout=1800)
+    if calls == RENAME:
+        # Het nieuwe bestand komt van een tijdelijke naam met het
+        # installatie-id; strace wordt daarom aan het lopende script gekoppeld.
+        rc, out, _ = run_trigger(install_cmd(), attach=(path, calls, "signal=SIGKILL"), timeout=1800)
+        attached(sc)
+    else:
+        rc, out = sh(strace(path, calls, "signal=SIGKILL", install_cmd()), timeout=1800)
     sc.check(rc in (-9, 137), "installatie hard beëindigd (SIGKILL) %s, rc %d" % (where, rc))
     st = state()
     sc.check(st.get("status") == "omschakelen" and st.get("omgeschakeld") is True,
@@ -1358,10 +1535,11 @@ def sc_rollback_again(sc):
 
 
 run_scenario("installatie", "Installatie met back-up, validatie, korte onderbreking en controles", sc_install)
-run_scenario("installatie-herhaald", "Tweede keer installeren", sc_install_again)
-run_scenario("bewaking", "Bewaking: nieuwe officiële versie en gewijzigde bestanden", sc_monitor, kind="gesimuleerd")
-run_scenario("rollback", "Rollback naar de referentiebuild", sc_rollback)
-run_scenario("rollback-herhaald", "Tweede keer terugzetten", sc_rollback_again)
+run_scenario("installatie-herhaald", "Tweede keer installeren", sc_install_again, start="geïnstalleerd")
+run_scenario("bewaking", "Bewaking: nieuwe officiële versie en gewijzigde bestanden", sc_monitor, kind="gesimuleerd",
+             start="geïnstalleerd")
+run_scenario("rollback", "Rollback naar de referentiebuild", sc_rollback, start="geïnstalleerd")
+run_scenario("rollback-herhaald", "Tweede keer terugzetten", sc_rollback_again, start=None)
 
 # ---------------------------------------------------------------------------
 # 4b. De omschakeling loopt door als de terminal wegvalt; het terugzetten
@@ -1527,7 +1705,7 @@ def sc_rollback_fails(sc):
 run_scenario("custombuild-overschrijft", "CustomBuild installeert de ongepatchte build opnieuw", sc_overwrite,
              kind="gesimuleerd")
 run_scenario("rollback-mislukt", "Beschadigde back-up, en een rollback die zelf mislukt en daarna wordt hersteld",
-             sc_rollback_fails, kind="gesimuleerd")
+             sc_rollback_fails, kind="gesimuleerd", start=None)
 
 # ---------------------------------------------------------------------------
 # 6. Stroomuitval in vier fasen. De VM wordt zonder sync en zonder afsluiten
@@ -1557,18 +1735,67 @@ def power_off_now(p=None):
     time.sleep(60)
 
 
+POWER_BASE = os.path.join(WORK, "stroom-basis.json")
+
+
+def inode(path):
+    try:
+        return os.lstat(path).st_ino
+    except OSError:
+        return None
+
+
+def power_base():
+    """De toestand van de Dovecot-bestanden vlak voor de eerste stroomuitval.
+    Dat is niet de uitgangssituatie van de VM: het hoofddeel eindigt met de
+    door 'CustomBuild' overschreven build (andere labels, en de bestanden die
+    alleen de nieuwe build heeft staan er nog)."""
+    try:
+        return json.load(open(POWER_BASE, encoding="utf-8"))["S"]
+    except (IOError, OSError, ValueError, KeyError):
+        return S0
+
+
 def power_before(case):
+    attach = None
+    if case == "terugzetten":
+        if not (version() == NEW_VERSION and state().get("status") == "geïnstalleerd"):
+            log("    de nieuwe build is niet geïnstalleerd (versie %s, status '%s'); geen stroomuitval opgewekt"
+                % (version(), state().get("status")))
+            return 1
+    else:
+        if not at_reference():
+            log("    LET OP: de VM staat niet in de uitgangstoestand (versie %s, status '%s'); eerst terugzetten"
+                % (version(), state().get("status")))
+            rc, out = sh(rollback_cmd(), timeout=1800)
+            if not at_reference():
+                log("    uitgangstoestand niet hersteld (rc %d); geen stroomuitval opgewekt" % rc)
+                log(out[-3000:])
+                return 1
+        if not os.path.exists(POWER_BASE):
+            durable_write(POWER_BASE, json.dumps({"S": dovecot_manifest()}))
     marker = os.path.join(WORK, "stroom-%s.json" % case)
     durable_write(marker, json.dumps({"boot_id": boot_id(), "geval": case}))
     LOG.flush()
     os.sync()
+    off = power_off_now
     if case == "voorbereiden":
         # Zodra de eerste tijdelijke bestanden in de bibliotheekmap staan.
         cmd, cond, after = install_cmd(), (lambda p: bool(glob.glob(LIBDIR + "/.da8new.*"))), 0.2
     elif case == "omschakelen":
-        # strace houdt het script 15 s op bij een bibliotheek halverwege.
-        cmd, cond, after = strace(MIDDLE, RENAME, "delay_enter=15000000", install_cmd()), \
-            (lambda p: master_gone() and held_in(p, "rename")), 1.0
+        # strace houdt het script 15 s op bij een bibliotheek halverwege: een
+        # deel van de bibliotheken is dan vervangen, niets daarvan is al met
+        # fsync vastgelegd. Eén seconde later valt de stroom uit.
+        cmd, cond, after = install_cmd(), (lambda p: master_gone() and held_in(p, "rename")), 1.0
+        attach = (MIDDLE, RENAME, "delay_enter=15000000")
+
+        def off_if_held(p=None):
+            if not (ATTACH.get("gekoppeld") and held_in(p, "rename")):
+                log("    het script wordt niet opgehouden bij de bibliotheek halverwege (strace gekoppeld: %s); "
+                    "geen stroomuitval opgewekt" % ATTACH.get("gekoppeld"))
+                return
+            power_off_now()
+        off = off_if_held
     elif case == "na-installatie":
         rc, out = sh(install_cmd("--observe", "5", *TEST_ACCOUNT), timeout=1800)
         if rc == 0:
@@ -1577,12 +1804,14 @@ def power_before(case):
         log(out[-3000:])
         return 1
     elif case == "terugzetten":
-        # Na het terugpakken van de bibliotheken, bij het vastleggen daarvan.
-        cmd, cond, after = strace(MIDDLE, FSYNC, "delay_enter=15000000", rollback_cmd()), \
-            (lambda p: master_gone() and held_in(p, "fsync")), 1.0
+        # Midden in het terugpakken: zodra tar de bibliotheek halverwege heeft
+        # vervangen (ander inodenummer). Een deel van de bestanden is dan
+        # teruggezet, de rest nog niet, en niets is al met fsync vastgelegd.
+        ino0 = inode(MIDDLE)
+        cmd, cond, after = rollback_cmd(), (lambda p: master_gone() and inode(MIDDLE) not in (None, ino0)), 0.0
     else:
         raise SystemExit("onbekend geval: %s" % case)
-    rc, out, fired = run_trigger(cmd, cond, power_off_now, after=after, timeout=900)
+    rc, out, fired = run_trigger(cmd, cond, off, after=after, timeout=900, attach=attach)
     log("    het moment voor de stroomuitval is niet bereikt (rc %d)" % rc)
     log(out[-3000:])
     return 1
@@ -1617,6 +1846,7 @@ def power_after(case):
     LOG_OFFSETS.update(log_offsets())
     try:
         info = json.load(open(os.path.join(WORK, "stroom-%s.json" % case), encoding="utf-8"))
+        base = power_base()
         sc.check(boot_id() != info["boot_id"], "de VM is hard herstart (ander boot-id)")
         booted = wait_boot(case in ("voorbereiden", "na-installatie"))
         st = state()
@@ -1626,7 +1856,7 @@ def power_after(case):
             sc.check(st.get("status") == "voorbereiden" and not st.get("omgeschakeld"),
                      "status 'voorbereiden' duurzaam vastgelegd (%s)" % st.get("status"))
             sc.check(active() and version() == REF_VERSION, "Dovecot is bij het opstarten gestart met de oude build")
-            d = fl.diff_manifest(S0, fl.manifest(sorted(S0)))
+            d = fl.diff_manifest(base, fl.manifest(sorted(base)))
             sc.check(not d, "geen enkel Dovecot-bestand vervangen %s" % ["%s: %s" % x for x in d[:5]])
             pid = master_pid()
             rc2, out2 = script("preflight-da8.sh")
@@ -1637,19 +1867,20 @@ def power_after(case):
             sc.check(master_pid() == pid, "Dovecot daarbij niet herstart")
             stray = fl.find_stray_temps(TEMP_DIRS) + glob.glob(os.path.join(STATE, "staging-*"))
             sc.check(not stray, "tijdelijke bestanden en het uitgepakte artifact opgeruimd %s" % stray[:5])
-            restored(sc, "opruimen")
+            restored(sc, "opruimen", base=base)
         elif case == "omschakelen":
             sc.check(st.get("status") == "omschakelen" and st.get("omgeschakeld") is True,
                      "status 'omschakelen' duurzaam vastgelegd (%s)" % st.get("status"))
             sc.check(not os.path.lexists(MASTER), "het masterprogramma ontbreekt: bij het opstarten kon niets een "
                                                   "half vervangen set starten")
-            never_mixed(sc)
+            new, old = never_mixed(sc)
+            log("    op schijf na de stroomuitval: %d nieuw, %d oud van %d gewijzigde bestanden" % (new, old, len(CHANGED)))
             rc2, out2 = script("preflight-da8.sh")
             outs.append(out2)
             sc.check(rc2 == 2 and "niet afgerond" in out2, "preflight blokkeert: vorige poging niet afgerond")
             rc, out = recover(sc, outs)
             sc.check(rc == 0, "rollback na de herstart geslaagd (rc %d)" % rc)
-            restored(sc, "rollback na stroomuitval")
+            restored(sc, "rollback na stroomuitval", base=base)
         elif case == "na-installatie":
             sc.check(st.get("status") == "geïnstalleerd", "status 'geïnstalleerd' duurzaam vastgelegd (%s)" % st.get("status"))
             sc.check(active() and version() == NEW_VERSION, "na de herstart draait de nieuwe build (%s)" % version())
@@ -1669,10 +1900,11 @@ def power_after(case):
             sc.check(st.get("status") == "terugzetten", "status 'terugzetten' duurzaam vastgelegd (%s)" % st.get("status"))
             sc.check(not os.path.lexists(MASTER), "het masterprogramma ontbreekt: bij het opstarten kon niets een "
                                                   "half teruggezette set starten")
-            never_mixed(sc)
+            new, old = never_mixed(sc)
+            log("    op schijf na de stroomuitval: %d nieuw, %d oud van %d gewijzigde bestanden" % (new, old, len(CHANGED)))
             rc, out = recover(sc, outs)
             sc.check(rc == 0, "rollback na de herstart geslaagd (rc %d)" % rc)
-            restored(sc, "rollback na stroomuitval")
+            restored(sc, "rollback na stroomuitval", base=base)
             d = fl.diff_manifest(CAROL0, fl.manifest(sorted(CAROL0)))
             sc.check(not d, "bestaande mailbox bit voor bit gelijk na alle stroomuitvallen (%d bestanden)" % len(CAROL0))
     except Exception as e:  # noqa

@@ -353,7 +353,9 @@ SIMULATED = [
     "custom_versions.txt, domains, domainowners en de mailaccounts in DirectAdmin-indeling",
     "Domeinen, mailboxen, forwarders en quota zijn door de test aangemaakt in DirectAdmin-indeling, niet via het "
     "panel of de DirectAdmin-API",
-    "PHP, Apache en MariaDB komen uit de officiële AlmaLinux 8-repositories, niet uit CustomBuild",
+    "PHP en Apache komen uit de officiële AlmaLinux 8-repositories en MariaDB uit de officiële repository van "
+    "MariaDB (10.6 Community; de werkelijk gebruikte versie staat onder 'afwijkingen'), niet uit CustomBuild. "
+    "DA01 gebruikt MariaDB 10.6 Enterprise; Community en Enterprise zijn niet identiek",
     "Geen echte DNS (alleen een lokale DNS-server met de MX van de testdomeinen naar de VM zelf), geen aflevering naar of "
     "ontvangst van externe servers; geen SpamAssassin/rspamd, ClamAV, "
     "DKIM-ondertekening of SPF-controle",

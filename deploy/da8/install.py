@@ -603,6 +603,9 @@ def _switch(args, san, art, state, svc, lw, temps, bdir, ports, sockets, pw, gua
         if rep.failed():
             raise SwitchError("Gezondheidscontrole mislukt: %s" % ", ".join(c.title for c in rep.failed()))
         inst = _verify_installed(art)
+        # Ook wat geen eigen fsync kreeg (labels van restorecon) staat nu
+        # duurzaam op schijf, vóór de status 'geïnstalleerd' wordt.
+        fl.settle(art.files)
         fl.save_json(os.path.join(STATE_DIR, "installed-manifest.json"),
                      dict((r, {"sha256": m.get("sha256"), "target": m.get("target")}) for r, m in inst.items()))
         guard.checkpoint()
@@ -838,7 +841,9 @@ def _rollback(state, svc, reason, rep, test_account, test_password, observe):
     todo = [r for r in man if live.get(r) != man[r]]
     added = [r for r in plan.get("toegevoegd", []) if os.path.lexists("/" + r)]
     stale = [p for p in inv.dovecot_processes() if p[2] and not inv.is_command(p[1])]
+    t_stop = None
     if todo or added or stale:
+        t_stop = time.time()
         stopped, msg = svc.stop(allow_commands=True)
         rep.add("stop", "Dovecot gestopt", FAIL if not stopped else (WARN if msg else PASS),
                 msg if stopped else _stop_hint(msg))
@@ -877,7 +882,8 @@ def _rollback(state, svc, reason, rep, test_account, test_password, observe):
                     [str(e), "Het masterprogramma is niet teruggezet: Dovecot kan zo niet starten."])
             return False
         rest_man = dict((r, m) for r, m in man.items() if r != fl.MASTER)
-        bad = _content_differs(rest_man, fl.manifest(list(rest_man)))
+        after = fl.manifest(list(rest_man))
+        bad = _content_differs(rest_man, after)
         if bad:
             rep.add("herstel", "Oorspronkelijke bestanden teruggezet", FAIL,
                     ["%d bestanden wijken na het terugzetten nog af in inhoud, bijv. %s" % (len(bad), ", ".join(bad[:8])),
@@ -890,7 +896,8 @@ def _rollback(state, svc, reason, rep, test_account, test_password, observe):
             except Abort as e:
                 rep.add("herstel", "Masterprogramma teruggezet", FAIL, str(e))
                 return False
-            if _content_differs({fl.MASTER: man[fl.MASTER]}, fl.manifest([fl.MASTER])):
+            after.update(fl.manifest([fl.MASTER]))
+            if _content_differs({fl.MASTER: man[fl.MASTER]}, after):
                 try:
                     os.unlink("/" + fl.MASTER)
                 except OSError:
@@ -898,7 +905,8 @@ def _rollback(state, svc, reason, rep, test_account, test_password, observe):
                 rep.add("herstel", "Masterprogramma teruggezet", FAIL, "inhoud wijkt af van de back-up; weer verwijderd")
                 return False
         rep.add("herstel", "Oorspronkelijke bestanden teruggezet", PASS, "%d bestanden" % len(todo))
-        after = fl.manifest(list(man))
+        # 'after' is hierboven opgebouwd, direct na het terugzetten: eerst
+        # alles behalve het masterprogramma, daarna het masterprogramma.
         d = fl.diff_manifest(man, after)
         rep.add("controle", "Teruggezette bestanden gelijk aan de back-up (inhoud, rechten, eigenaar, labels)",
                 FAIL if d else PASS, ["%s: %s" % x for x in d[:15]] or "%d bestanden gecontroleerd" % len(man))
@@ -931,9 +939,18 @@ def _rollback(state, svc, reason, rep, test_account, test_password, observe):
         if not started:
             rep.add("start", "Dovecot gestart", FAIL, msg)
             return True
+        if t_stop is not None:
+            rep.add("onderbreking", "Onderbreking tijdens het terugzetten", INFO,
+                    "onderbreking van de mailtoegang: %.1f s (stop tot en met start)" % (time.time() - t_stop))
     h = health.check(state.get("vorige_versie"), state.get("poorten", []), state.get("sockets", []), svc, lw,
                      test_account, test_password, observe=observe, title="Gezondheidscontrole na rollback")
     rep.checks.extend(h.checks)
+    # Alles duurzaam op schijf vóór de status 'teruggezet' wordt (Dovecot
+    # draait al weer; dit valt buiten de onderbreking).
+    try:
+        fl.settle(sorted(set(man) | set(plan["bestanden"])))
+    except OSError as e:
+        rep.add("duurzaam", "Teruggezette toestand duurzaam vastgelegd (fsync)", FAIL, "%s" % e)
     return True
 
 

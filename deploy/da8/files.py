@@ -24,7 +24,7 @@ import os
 import shutil
 import stat
 
-from .common import Abort, fsync_dir, fsync_file, run, sha256_file, sha256_from_disk, write_atomic
+from .common import Abort, fsync_dir, fsync_file, run, sha256_file, sha256_from_disk, syncfs_of, write_atomic
 
 TAR_META = ["--numeric-owner", "--acls", "--xattrs", "--xattrs-include=*", "--selinux"]
 
@@ -191,12 +191,14 @@ def restore_backup(arch, relpaths, root="/"):
     if rc != 0:
         raise Abort("Terugzetten uit de back-up mislukt (tar, rc=%d): %s" % (rc, (err or out).strip()[:2000]))
     try:
-        dirs = set()
+        dirs = set(os.path.dirname(os.path.join(root, rel)) for rel in relpaths)
+        # Eerst alles in één keer wegschrijven; de fsync per bestand hierna
+        # is dan alleen nog de controle dat het gelukt is.
+        syncfs_of(sorted(dirs))
         for rel in relpaths:
             p = os.path.join(root, rel)
             if os.path.isfile(p) and not os.path.islink(p):
                 fsync_file(p)
-            dirs.add(os.path.dirname(p))
         for d in sorted(dirs):
             fsync_dir(d)
     except OSError as e:
@@ -327,6 +329,24 @@ def place(temps):
         os.rename(tmp, dst)
     _sync_dirs(t[1] for t in temps)
     return len(temps)
+
+
+def settle(relpaths, root="/"):
+    """Legt alles wat aan deze bestanden is veranderd duurzaam vast, ook wat
+    geen eigen fsync kreeg (SELinux-labels van restorecon, rechten): eerst
+    alles in één keer (syncfs), daarna als controle een fsync van elk
+    bestand en elke map. Een fout is een OSError. De status 'geïnstalleerd'
+    of 'teruggezet' wordt pas hierna vastgelegd; de statusmap kan op een
+    ander bestandssysteem staan dan /usr."""
+    paths = [os.path.join(root, r) for r in relpaths]
+    dirs = sorted(set(os.path.dirname(p) for p in paths))
+    dirs = [d for d in dirs if os.path.isdir(d)]
+    syncfs_of(dirs)
+    for p in paths:
+        if os.path.isfile(p) and not os.path.islink(p):
+            fsync_file(p)
+    for d in dirs:
+        fsync_dir(d)
 
 
 def cleanup_temps(relfiles, install_id, root="/"):

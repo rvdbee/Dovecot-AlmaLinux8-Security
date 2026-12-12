@@ -1011,6 +1011,37 @@ class SwitchTests(EngineCase):
             rc = self.apply()
         self.assert_rolled_back(rc)
 
+    def test_everything_is_durable_before_the_final_state(self):
+        """Labels van restorecon en dergelijke krijgen geen eigen fsync. Alles
+        wordt daarom vastgelegd vóór de status 'geïnstalleerd' wordt; de
+        statusmap kan op een ander bestandssysteem staan dan /usr."""
+        seen = []
+        real = fl.settle
+
+        def settle(rels, root="/"):
+            seen.append((self.state()["status"], self.svc.running, sorted(rels) == sorted(self.art.files)))
+            return real(rels, root)
+        with mock.patch.object(fl, "settle", settle):
+            rc = self.apply()
+        self.assertEqual(rc, common.EXIT_OK, self.out.getvalue()[-3000:])
+        self.assertEqual(seen, [("omschakelen", True, True)])
+        self.assert_installed()
+
+    def test_error_while_making_the_result_durable_rolls_back(self):
+        calls = []
+        real = fl.settle
+
+        def settle(rels, root="/"):
+            calls.append(self.state()["status"])
+            if len(calls) == 1:
+                raise OSError(5, "nagebootst: I/O-fout bij fsync")
+            return real(rels, root)
+        with mock.patch.object(fl, "settle", settle):
+            rc = self.apply()
+        self.assert_rolled_back(rc)
+        # Ook het terugzetten legt zijn resultaat vast voordat het 'teruggezet' meldt.
+        self.assertEqual(calls, ["omschakelen", "terugzetten"])
+
     def test_foreign_module_appearing_during_switch_rolls_back(self):
         """Een module die niet uit het artifact komt en tijdens de
         omschakeling verschijnt, mag nooit bij de nieuwe build blijven staan."""
@@ -1352,11 +1383,13 @@ class RollbackTests(EngineCase):
         self.assert_original()
         self.assertFalse(os.path.exists("/usr/lib64/dovecot/auth"), "toegevoegde module en map verwijderd")
         self.assertEqual(self.svc.calls, ["stop", "reload", "start"])
+        self.assertRegex(rep.render(), r"onderbreking van de mailtoegang: [0-9.]+ s")
         # Tweede keer: niets terug te zetten, Dovecot wordt niet gestopt.
         self.svc.calls[:] = []
         ok, rep = dinst.rollback_core(self.state(), self.svc, "test")
         self.assertTrue(ok, rep.render())
         self.assertEqual(self.svc.calls, [])
+        self.assertNotIn("onderbreking van de mailtoegang", rep.render())
         self.assert_original()
 
     def test_rollback_order(self):
@@ -1471,6 +1504,36 @@ class RollbackTests(EngineCase):
         self.assertTrue(self.svc.running)
         self.assertEqual(_disk_version(), OLD_VERSION)
         self.assertIn("verschilt in", rep.render())
+
+    def test_rollback_that_cannot_be_made_durable_is_not_a_success(self):
+        st = self.installed()
+        with mock.patch.object(fl, "settle", side_effect=OSError(5, "nagebootst: I/O-fout bij fsync")):
+            ok, rep = dinst.rollback_core(st, self.svc, "test")
+        self.assertFalse(ok)
+        self.assertEqual(self.state()["status"], "rollback-mislukt")
+        self.assertIn("duurzaam vastgelegd", rep.render())
+        # De bestanden zelf zijn wel teruggezet en Dovecot draait met de oude build.
+        self.assert_original()
+        ok, rep = dinst.rollback_core(self.state(), self.svc, "test")
+        self.assertTrue(ok, rep.render())
+        self.assertEqual(self.state()["status"], "teruggezet")
+
+    def test_settle_syncs_files_and_directories(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "usr/lib64/dovecot/auth"))
+        for rel in ("usr/lib64/dovecot/a.so", "usr/lib64/dovecot/auth/b.so"):
+            with open(os.path.join(d, rel), "wb") as f:
+                f.write(b"x")
+        os.symlink("a.so", os.path.join(d, "usr/lib64/dovecot/a.so.0"))
+        seen = []
+        with mock.patch.object(fl, "syncfs_of", side_effect=lambda paths: seen.append(("syncfs", len(paths))) or 0), \
+                mock.patch.object(fl, "fsync_file", side_effect=lambda p: seen.append(("f", os.path.relpath(p, d)))), \
+                mock.patch.object(fl, "fsync_dir", side_effect=lambda p: seen.append(("d", os.path.relpath(p, d)))):
+            fl.settle(["usr/lib64/dovecot/a.so", "usr/lib64/dovecot/a.so.0", "usr/lib64/dovecot/auth/b.so",
+                       "usr/lib64/dovecot/weg/c.so"], root=d)
+        self.assertEqual(seen, [("syncfs", 2), ("f", "usr/lib64/dovecot/a.so"), ("f", "usr/lib64/dovecot/auth/b.so"),
+                                ("d", "usr/lib64/dovecot"), ("d", "usr/lib64/dovecot/auth")])
 
     def test_exceptions_inside_rollback_never_escape(self):
         for exc in (RuntimeError("x"), KeyboardInterrupt(), SystemExit(1), OSError(5, "I/O")):
@@ -1662,6 +1725,25 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(common.run(["bestaat-niet-da8"])[0], 127)
         rc, out, err = common.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'caf\\xe9 \\xc3\\xa9')"])
         self.assertEqual(out, "caf\ufffd é")
+
+    def test_syncfs_is_only_a_speedup(self):
+        """syncfs_of mag nooit een fout geven; de fsync per bestand blijft
+        de controle (ook als syncfs niets doet)."""
+        self.assertEqual(common.syncfs_of(["/bestaat-niet-%d" % os.getpid()]), 0)
+        self.assertIn(common.syncfs_of(["/tmp", "/tmp"]), (0, 1))
+        seen = []
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "root/usr/lib64/dovecot"))
+        p = os.path.join(d, "root/usr/lib64/dovecot/lib.so")
+        with open(p, "wb") as f:
+            f.write(b"x" * 100)
+        fl.create_backup(["usr/lib64/dovecot/lib.so"], d, root=os.path.join(d, "root"))
+        arch = fl.verify_backup_archive(d)
+        with mock.patch.object(fl, "syncfs_of", side_effect=lambda paths: seen.append("syncfs") or 0), \
+                mock.patch.object(fl, "fsync_file", side_effect=lambda path: seen.append(path)):
+            fl.restore_backup(arch, ["usr/lib64/dovecot/lib.so"], root=os.path.join(d, "root"))
+        self.assertEqual(seen, ["syncfs", p])
 
     def test_fsync_dir_reports_errors(self):
         with self.assertRaises(OSError):
