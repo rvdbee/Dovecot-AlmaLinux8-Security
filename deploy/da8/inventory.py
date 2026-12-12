@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from .common import DOVECOT, DOVECONF, read_text, run, which
+from .common import DOVECOT, DOVECONF, read_text, run, sha256_file, which
 
 # Dovecot-bibliotheken en -modules: /usr/lib64/dovecot op AlmaLinux 8 (de
 # config.site van het systeem zet libdir op lib64), /usr/lib/dovecot elders.
@@ -540,6 +540,33 @@ def custombuild_cache():
     except OSError:
         pass
     return sorted(res)
+
+
+SOURCE_ARCHIVE_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.(gz|bz2|xz)$')
+
+
+def source_archives(expected):
+    """De bronarchieven in de cache van CustomBuild, vergeleken met de
+    SHA-256 van de ondertekende releases waaruit het artifact is gebouwd
+    ('bronarchieven' in artifact.json: naam -> SHA-256). Alleen lezen.
+
+    Geeft een lijst (naam, toestand, gevonden SHA-256). De toestand is
+    'gelijk', 'afwijkend', 'ontbreekt' of 'onleesbaar'."""
+    res = []
+    for name in sorted(expected or {}):
+        if not SOURCE_ARCHIVE_NAME.match(name):
+            continue
+        path = os.path.join(CB_DIR, "cache", name)
+        if not os.path.isfile(path):
+            res.append((name, "ontbreekt", None))
+            continue
+        try:
+            got = sha256_file(path)
+        except (IOError, OSError):
+            res.append((name, "onleesbaar", None))
+            continue
+        res.append((name, "gelijk" if got == str(expected[name]).lower() else "afwijkend", got))
+    return res
 
 
 def custombuild_activity(exclude_pids=()):

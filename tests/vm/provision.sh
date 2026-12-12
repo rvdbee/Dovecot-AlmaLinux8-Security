@@ -33,7 +33,7 @@ echo "::endgroup::"
 echo "::group::VM: referentiebuild en DirectAdmin-configuratie"
 DA_DIR="$IN/da" "$R/tests/functional/setup.sh" "$R" "$IN/stage-vanilla.tar.gz"
 # Labels volgens het beleid, zoals na een nette installatie.
-restorecon -RF /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dsync /usr/bin/sieve* \
+restorecon -RF /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dsync /usr/bin/dovecot-sysreport /usr/bin/sieve* \
   /usr/lib64/dovecot /usr/libexec/dovecot /etc/dovecot /etc/pam.d/dovecot 2>/dev/null || true
 install -m 644 "$IN/da/configure/systemd/dovecot.service" /etc/systemd/system/dovecot.service
 [ -f "$IN/da/configure/logrotate/dovecot" ] && install -m 644 "$IN/da/configure/logrotate/dovecot" /etc/logrotate.d/dovecot

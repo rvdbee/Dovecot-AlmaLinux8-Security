@@ -103,7 +103,12 @@ def installed_script(name, *args, env=None):
 
 
 def version():
-    rc, out = sh(["/usr/sbin/dovecot", "--version"])
+    """Versie van het masterprogramma, of None als het ontbreekt of niet
+    start (na een afgebroken omschakeling staat het bewust niet op schijf)."""
+    try:
+        rc, out = sh(["/usr/sbin/dovecot", "--version"])
+    except OSError:
+        return None
     return out.strip() if rc == 0 else None
 
 
@@ -677,6 +682,12 @@ def build_counts():
     return new, old
 
 
+def exec_failures(since):
+    """Aantal mislukte starts doordat het masterprogramma ontbrak."""
+    rc, j = sh(["journalctl", "-u", "dovecot", "--since", "@%d" % int(since), "--no-pager", "-o", "cat"])
+    return len(re.findall(r"203/EXEC|Failed at step EXEC|Failed to execute command", j))
+
+
 def never_mixed(sc):
     """De kern van het ontwerp. Staat het masterprogramma op schijf, dan is
     de set compleet: geheel de oude of geheel de nieuwe build. Ontbreekt het,
@@ -769,13 +780,18 @@ def sc_preflight(sc):
     sc.check(not leaked, "geanonimiseerd (hostnaam, domeinen, gebruikers, IP-adressen): lek %s" % leaked)
     d = json.load(open(js, encoding="utf-8"))
     ids = set(c["id"] for c in d["controles"]) if "controles" in d else set()
-    need = {"os", "bibliotheken", "directadmin", "custombuild-opties", "custombuild-versies", "automatische-updates",
+    need = {"os", "bibliotheken", "directadmin", "custombuild-opties", "custombuild-versies", "bronarchieven",
+            "automatische-updates",
             "custombuild-actief", "dovecot-versie", "build-opties", "configuratie", "pigeonhole", "libdir", "plugins",
             "plugins-per-gebruiker", "modules", "processen", "fts", "auth-drivers", "runtime", "exim", "roundcube",
             "systemd", "selinux", "poorten", "schijfruimte", "beveiliging", "installatiestatus"}
     sc.check(need <= ids, "alle inventarisatiepunten aanwezig; ontbreekt: %s" % sorted(need - ids))
     st = dict((c["id"], c["status"]) for c in d.get("controles", []))
     sc.check(st.get("custombuild-versies") == "WARNING", "waarschuwt voor vastgezette dovecot 2.4.1 in custom_versions.txt")
+    # Deze VM heeft geen bronarchieven in de cache van CustomBuild: herstel
+    # via CustomBuild (docs/rollback.md, stap 3) kan hier dus niet.
+    sc.check(st.get("bronarchieven") == "WARNING" and text.count("ONTBREEKT in de cache van CustomBuild") >= 2,
+             "waarschuwt dat beide bronarchieven voor herstel via CustomBuild ontbreken (%s)" % st.get("bronarchieven"))
     sc.check(st.get("plugins") == "PASS" and st.get("fts") == "PASS", "plugins aanwezig, FTS niet in gebruik")
     # decode2text.sh hoort bij de referentiebuild en zit niet meer in de
     # gepatchte build (CVE-2025-59031): geen gecompileerde code, dus INFO.
@@ -1594,12 +1610,6 @@ def start_loop(p):
     dovecot' geven zolang het script loopt."""
     subprocess.Popen(["bash", "-c", "while kill -0 %d 2>/dev/null; do systemctl start dovecot >/dev/null 2>&1; "
                                     "sleep 0.05; done" % p.pid], start_new_session=True)
-
-
-def exec_failures(since):
-    """Aantal mislukte starts doordat het masterprogramma ontbrak."""
-    rc, j = sh(["journalctl", "-u", "dovecot", "--since", "@%d" % int(since), "--no-pager", "-o", "cat"])
-    return len(re.findall(r"203/EXEC|Failed at step EXEC|Failed to execute command", j))
 
 
 def sc_outside_starts(sc):

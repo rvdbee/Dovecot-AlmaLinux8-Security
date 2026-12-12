@@ -178,6 +178,12 @@ jobs:
           dnf_check_gpg && dnf_install acl tar gzip util-linux iproute
       - name: Kern van preflight, installatie en rollback
         run: /usr/libexec/platform-python -I -B tests/deploy/test_engine.py deploy
+      # De testprogramma's voor de VM en de containers draaien pas veel later
+      # in de run. Wat Python daar pas tijdens het draaien zou melden (syntaxis
+      # die 3.6 niet kent, een functie die te laat in het bestand staat),
+      # wordt hier vooraf gevonden.
+      - name: Testprogramma's - syntaxis voor Python 3.6 en volgorde van definities
+        run: /usr/libexec/platform-python -I -B tests/deploy/check_drivers.py tests/vm/*.py tests/stability/*.py tests/functional/*.py
 
   # Geheimen-scan over de volledige geschiedenis. gitleaks draait in een
   # container zonder netwerk; de afbeelding is vastgezet op digest (v8.30.1).
@@ -282,6 +288,46 @@ jobs:
         with:
           name: vm-installatie
           path: out/vm-installatie
+          retention-days: 30
+
+  # Herstel via CustomBuild (docs/rollback.md, stap 3), nagebootst in een
+  # tijdelijke AlmaLinux 8-VM: de gepatchte build is geïnstalleerd, de back-up
+  # is onbruikbaar, en de originele Dovecot en Pigeonhole worden opnieuw
+  # gecompileerd uit de bronarchieven in de CustomBuild-cache, met de patch
+  # en de configure-opties van DirectAdmin. De test voert de opdrachten uit
+  # de documentatie letterlijk uit. 'da build dovecot' zelf draait hier niet:
+  # de buildlogica zit in het programma van DirectAdmin (licentie).
+  vm-custombuild:
+    name: VM - herstel via CustomBuild (nagebootst)
+    needs: [artifact, build]
+    if: ${{ !cancelled() && needs.artifact.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: install-artifact
+          path: in/install-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.hergebruik_run || github.run_id }}
+          github-token: ${{ inputs.hergebruik_run && github.token || '' }}
+          name: build-vanilla
+          path: in/build-vanilla
+      - name: Herstelprocedure in de VM
+        timeout-minutes: 80
+        run: tests/vm/run-custombuild-tests.sh "$PWD" in/install-artifact in/build-vanilla out/vm-custombuild
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: vm-custombuild
+          path: out/vm-custombuild
           retention-days: 30
 
   # ABI: abidiff per bibliotheek en plugin (met DWARF), en de gepatchte build
@@ -398,7 +444,7 @@ jobs:
 
   package:
     name: Oplevering - artifact, SBOM en rapporten
-    needs: [provenance, build, test, rollback, unit, secrets, artifact, vm-install, vm-integratie, belasting, abi]
+    needs: [provenance, build, test, rollback, unit, secrets, artifact, vm-install, vm-custombuild, vm-integratie, belasting, abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
@@ -425,7 +471,7 @@ jobs:
       - name: Samenstellen en controleren
         run: |
           scripts/release/package.sh "$PWD" in/build-patched in/test-patched in/test-vanilla in/rollback \
-            in/provenance in/install-artifact dist in/vm-installatie in/vm-integratie in/belasting in/abi
+            in/provenance in/install-artifact dist in/vm-installatie in/vm-integratie in/belasting in/abi in/vm-custombuild
       - name: Rapport in het log en de samenvatting
         run: |
           . scripts/lib/annotate.sh

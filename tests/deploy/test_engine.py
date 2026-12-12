@@ -1959,6 +1959,150 @@ class PreflightAbiTests(unittest.TestCase):
         self.assertEqual(checks["plugins-per-gebruiker"].status, FAIL)
 
 
+class SourceArchiveTests(unittest.TestCase):
+    """De bronarchieven in de cache van CustomBuild zijn de invoer voor
+    herstelstap 3 (docs/rollback.md). De preflight leest ze alleen en
+    vergelijkt ze met de SHA-256 van de releases waaruit het artifact is
+    gebouwd."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.cb = os.path.join(self.d, "custombuild")
+        self.cache = os.path.join(self.cb, "cache")
+        os.makedirs(self.cache)
+        self.patch = mock.patch.object(inv, "CB_DIR", self.cb)
+        self.patch.start()
+        self.data = {"dovecot-2.4.1-4.tar.gz": b"bron van dovecot " * 4000,
+                     "dovecot-pigeonhole-2.4.1-4.tar.gz": b"bron van pigeonhole " * 900}
+        self.want = dict((k, _sha(v)) for k, v in self.data.items())
+        self.names = sorted(self.data)
+
+    def tearDown(self):
+        self.patch.stop()
+        shutil.rmtree(self.d)
+
+    def _put(self, name, data):
+        with open(os.path.join(self.cache, name), "wb") as f:
+            f.write(data)
+
+    def _states(self, want=None):
+        return [(n, s) for n, s, _ in inv.source_archives(self.want if want is None else want)]
+
+    def test_states(self):
+        self.assertEqual(self._states(), [(n, "ontbreekt") for n in self.names])
+        for n in self.names:
+            self._put(n, self.data[n])
+        self.assertEqual(inv.source_archives(self.want), [(n, "gelijk", self.want[n]) for n in self.names])
+        # Eén gewijzigde byte, een afgekapt bestand en een leeg bestand.
+        good = self.data[self.names[0]]
+        for bad in (good[:100] + b"X" + good[101:], good[:-1], b""):
+            self._put(self.names[0], bad)
+            self.assertEqual(inv.source_archives(self.want)[0], (self.names[0], "afwijkend", _sha(bad)))
+            self.assertEqual(self._states()[1], (self.names[1], "gelijk"))
+        # Een map met die naam is geen archief.
+        os.unlink(os.path.join(self.cache, self.names[0]))
+        os.mkdir(os.path.join(self.cache, self.names[0]))
+        self.assertEqual(self._states()[0], (self.names[0], "ontbreekt"))
+        os.rmdir(os.path.join(self.cache, self.names[0]))
+        self._put(self.names[0], good)
+        # Een leesfout is geen 'gelijk' en geen exception.
+        with mock.patch.object(inv, "sha256_file", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(self._states(), [(n, "onleesbaar") for n in self.names])
+        # Een ontbrekende cache (geen CustomBuild) is hetzelfde als ontbrekende archieven.
+        shutil.rmtree(self.cache)
+        self.assertEqual(self._states(), [(n, "ontbreekt") for n in self.names])
+        self.assertEqual(inv.source_archives({}), [])
+        self.assertEqual(inv.source_archives(None), [])
+
+    def test_only_plain_names_inside_the_cache_are_read(self):
+        outside = os.path.join(self.d, "geheim.tar.gz")
+        with open(outside, "wb") as f:
+            f.write(b"niet lezen")
+        opened = []
+        real = inv.sha256_file
+
+        def spy(path, *a):
+            opened.append(path)
+            return real(path, *a)
+        want = {"../geheim.tar.gz": _sha(b"niet lezen"), outside: _sha(b"niet lezen"), "sub/x.tar.gz": "0" * 64,
+                "passwd": "0" * 64, ".verborgen.tar.gz": "0" * 64}
+        with mock.patch.object(inv, "sha256_file", spy):
+            self.assertEqual(inv.source_archives(want), [])
+        self.assertEqual(opened, [])
+
+    def test_cache_is_not_modified(self):
+        for n in self.names:
+            self._put(n, self.data[n])
+        os.chmod(os.path.join(self.cache, self.names[0]), 0o400)
+        before = _snapshot([self.cb], "/nergens")
+        self.assertEqual(self._states(), [(n, "gelijk") for n in self.names])
+        self.assertEqual(_snapshot([self.cb], "/nergens"), before)
+        self.assertEqual(sorted(os.listdir(self.cache)), self.names)
+
+    def _preflight(self, meta):
+        from da8.preflight import run_preflight
+        if REAL_DOVECOT:
+            self.skipTest("echte Dovecot aanwezig")
+        p = os.path.join(self.d, TOP + ".tar.gz")
+        make_artifact(p, meta=meta)
+        a = Artifact(p)
+        a.verify_digest(None)
+        a.scan()
+        a.inspect()
+        try:
+            rep, facts = run_preflight(a, Sanitizer())
+        finally:
+            for t in TREES:
+                shutil.rmtree(t, ignore_errors=True)
+        return dict((c.id, c) for c in rep.checks), facts, rep
+
+    def test_preflight_reports_the_archives(self):
+        meta = {"bronarchieven": self.want}
+        checks, facts, rep = self._preflight(meta)
+        c = checks["bronarchieven"]
+        self.assertEqual(c.status, WARN)
+        text = "\n".join(c.detail)
+        for n in self.names:
+            self.assertIn("%s: ONTBREEKT" % n, text)
+        self.assertIn("docs/rollback.md", text)
+        self.assertEqual(facts["bronarchieven"], dict((n, "ontbreekt") for n in self.names))
+
+        for n in self.names:
+            self._put(n, self.data[n])
+        checks, facts, rep = self._preflight(meta)
+        c = checks["bronarchieven"]
+        self.assertEqual(c.status, PASS)
+        self.assertEqual(len(c.detail), 2)
+        self.assertNotIn("docs/rollback.md", "\n".join(c.detail))
+        self.assertIn("[PASS   ] Bronarchieven voor herstel via CustomBuild", rep.render())
+
+        bad = self.data[self.names[1]] + b"\n"
+        self._put(self.names[1], bad)
+        checks, facts, rep = self._preflight(meta)
+        c = checks["bronarchieven"]
+        self.assertEqual(c.status, WARN)
+        text = "\n".join(c.detail)
+        self.assertIn("%s: WIJKT AF" % self.names[1], text)
+        self.assertIn(_sha(bad), text)
+        self.assertIn(self.want[self.names[1]], text)
+        self.assertIn("%s: aanwezig" % self.names[0], text)
+        self.assertEqual(facts["bronarchieven"], {self.names[0]: "gelijk", self.names[1]: "afwijkend"})
+        self.assertIn("[WARNING] Bronarchieven voor herstel via CustomBuild", rep.render())
+
+    def test_preflight_without_the_field_or_with_odd_names(self):
+        # Een artifact zonder het veld (oudere build): geen controle, geen fout.
+        checks, facts, rep = self._preflight({})
+        self.assertNotIn("bronarchieven", checks)
+        # Een onverwachte naam wordt niet gelezen en telt niet als geslaagd.
+        for n in self.names:
+            self._put(n, self.data[n])
+        want = dict(self.want)
+        want["../x.tar.gz"] = "0" * 64
+        checks, facts, rep = self._preflight({"bronarchieven": want})
+        self.assertEqual(checks["bronarchieven"].status, WARN)
+        self.assertIn("onverwachte naam", "\n".join(checks["bronarchieven"].detail))
+
+
 def _snapshot(dirs, skip):
     res = {}
     for base in dirs:

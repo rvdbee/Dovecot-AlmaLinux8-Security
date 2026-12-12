@@ -105,6 +105,33 @@ def run_preflight(art=None, sanitizer=None):
     if cache:
         det.append("CustomBuild-cache: %s" % ", ".join(cache))
     rep.add("custombuild-versies", "CustomBuild-versies en eigen aanpassingen", stv, det)
+    # De originele bronarchieven in de cache zijn de invoer voor herstelstap 3
+    # (docs/rollback.md). Ze worden alleen gelezen.
+    src = meta.get("bronarchieven") or {}
+    if src:
+        found = inv.source_archives(src)
+        facts["bronarchieven"] = dict((n, s) for n, s, _ in found)
+        det, sts = [], PASS
+        for name, state, got in found:
+            if state == "gelijk":
+                det.append("%s: aanwezig in de cache van CustomBuild; SHA-256 gelijk aan de ondertekende release "
+                           "waaruit dit artifact is gebouwd" % name)
+                continue
+            sts = WARN
+            if state == "afwijkend":
+                det.append("%s: WIJKT AF van de ondertekende release (SHA-256 %s, verwacht %s)" % (name, got, src[name]))
+            elif state == "onleesbaar":
+                det.append("%s: aanwezig in de cache van CustomBuild maar niet leesbaar" % name)
+            else:
+                det.append("%s: ONTBREEKT in de cache van CustomBuild" % name)
+        if len(found) != len(src):
+            sts = WARN
+            det.append("artifact.json noemt een bronarchief met een onverwachte naam; niet gecontroleerd")
+        if sts != PASS:
+            det.append("Herstelstap 3 (de originele Dovecot opnieuw compileren) is zo niet beschikbaar zoals getest. "
+                       "Zet vóór de installatie de ondertekende releases klaar: zie docs/rollback.md, "
+                       "'Bronarchieven controleren'.")
+        rep.add("bronarchieven", "Bronarchieven voor herstel via CustomBuild", sts, det)
     upd = opts.get("updates") == "yes" and opts.get("cron", "yes") == "yes"
     if upd:
         rep.add("automatische-updates", "Automatische CustomBuild-updates", WARN,
