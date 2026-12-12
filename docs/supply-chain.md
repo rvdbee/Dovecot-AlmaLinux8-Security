@@ -21,7 +21,8 @@ Alleen voor de tests in de tijdelijke VM's (komen niet in het artifact):
 | AlmaLinux 8 GenericCloud-image (`tests/vm/versions.env`) | `CHECKSUM` met OpenPGP-handtekening van de AlmaLinux 8-sleutel (vingerafdruk vastgezet) en daarnaast de vastgezette SHA-256 van het image |
 | Exim 4.100.3 (bron) | OpenPGP-handtekening van de Exim-onderhouders (sleutel-ID vastgezet) en vastgezette SHA-256 |
 | Roundcube 1.7.7 (complete-tarball) | OpenPGP-handtekening "Roundcube Developers" (sleutel-ID vastgezet) en vastgezette SHA-256 |
-| PHP, MariaDB, httpd en overige RPM's in de VM | Officiële AlmaLinux 8-repositories met `gpgcheck=1` (gecontroleerd vóór de installatie) |
+| PHP, httpd en overige RPM's in de VM | Officiële AlmaLinux 8-repositories met `gpgcheck=1` (gecontroleerd vóór de installatie) |
+| MariaDB 10.6 Community in de VM (DA01 gebruikt 10.6 Enterprise) | Officiële repository van MariaDB met `gpgcheck=1`; de sleutel wordt alleen gebruikt als de vingerafdruk gelijk is aan de vastgezette waarde in `tests/vm/versions.env`. Lukt dat niet, dan valt de test terug op AppStream en meldt dat als afwijking |
 | Container-images voor de belastingtest en de ABI-controle | Hetzelfde vastgezette `almalinux`-digest als de build |
 | QEMU, libabigail (`abidiff`) en GnuPG op de runner | Ubuntu-archief via `apt` (ondertekende archiefmetadata); bronnen van derden op de runner-image worden niet gebruikt (`scripts/lib/apt.sh`) |
 

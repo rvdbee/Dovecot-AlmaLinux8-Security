@@ -54,12 +54,16 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   op de patch (zie de matrix) en de upstream-unittests.
 - Sinds fase 2 ook getest in een AlmaLinux 8-VM met systemd en SELinux
   (permissive): installatie, rollback en foutscenario's met de echte
-  scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB.
-  Daarnaast een belasting- en stabiliteitstest en een ABI-vergelijking. Zie
-  `docs/productie-gereedheid.md`.
+  scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB
+  10.6 Community (DA01: 10.6 Enterprise, niet getest). Daarnaast een
+  belasting- en stabiliteitstest en een ABI-vergelijking. Sinds fase 3 ook
+  47 foutscenario's, het herstel door de originele Dovecot opnieuw te
+  compileren en een stabiliteitstest van 3 uur. Stand 12 december 2026 en
+  het eindartifact: `docs/productie-gereedheid.md`.
 - Niet getest: FTS (niet gebouwd), LDAP-authenticatie (wel gebouwd, niet in
   gebruik), DirectAdmin zelf en CustomBuild, CSF, SELinux enforcing, echt
-  verkeer en langdurige werking.
+  verkeer, en werking over dagen of weken (3 uur wel). Volledig overzicht:
+  `docs/productie-gereedheid.md` §11.
 - De ABI-versie is gelijk, maar de Debian-patches wijzigen de indeling van
   structuren (bijvoorbeeld `struct message_address_list`). Plugins van
   buiten het artifact die tegen de oude headers zijn gebouwd, kunnen
@@ -76,10 +80,10 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 - De tests gebruiken de standaardconfiguratie van DirectAdmin 1.717 plus de
   opgegeven maatregelen van DA01. De werkelijke configuratie van DA01 kan
   afwijken. Vergelijk vóór installatie `doveconf -n` van DA01 met de
-  vingerafdruk van de geteste configuratie in het artifact:
-  `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
-  Het artifact bevat alleen namen van instellingen en hashes van waarden,
-  niet de DirectAdmin-configuratie zelf (licentie).
+  vingerafdruk van de geteste configuratie in de oplevering
+  (`docs/installatiehandleiding.md`, stap 2). De vingerafdruk bevat alleen
+  namen van instellingen en hashes van waarden, niet de
+  DirectAdmin-configuratie zelf (licentie).
 
 ## 4. Afhankelijkheid van Debian
 
@@ -119,11 +123,28 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
 - De integratie met CustomBuild is niet op een echte DirectAdmin-server
   gevalideerd. Er is geen testserver; de vervangende VM-tests en hun grenzen
   staan in `docs/productie-gereedheid.md`.
-- `da build dovecot` kan de build overschrijven met een ongepatchte versie
-  (zie `docs/directadmin-integratie.md`). `monitor-da8-security.sh` meldt dat
-  (dagelijks via cron, door de beheerder in te stellen).
+- `da build dovecot`, `da build all` of een automatische CustomBuild-update
+  kan de build overschrijven met een ongepatchte versie. Voorkomen: Dovecot
+  vastzetten op 2.4.1-4 in `custom_versions.txt`, zonder andere updates te
+  blokkeren (`docs/installatiehandleiding.md` stap 9,
+  `docs/directadmin-integratie.md`). Hoe CustomBuild de geïnstalleerde
+  versie bepaalt, is niet te testen; `monitor-da8-security.sh` meldt een
+  overschreven build (dagelijks via cron, door de beheerder in te stellen).
 - Gebruikt DA01 FTS (Xapian/flatcurve)? Deze build bevat geen FTS. Dit moet
-  vóór installatie bevestigd worden; anders werkt zoeken in mailboxen anders.
+  vóór installatie bevestigd worden (`docs/installatiehandleiding.md`,
+  stap 3); anders kunnen de mailprocessen de FTS-plugin niet laden. De
+  preflight en de installatie weigeren in dat geval.
+- Exim 4.100.3 kan bij een eigen herstart zelden een net bevestigd bericht
+  verliezen: komt het stopsignaal vlak na de ontvangst, dan verwijdert Exim
+  het bericht bij het volgende commando op dezelfde TLS-verbinding. Dit
+  bleek uit de stabiliteitstest van 3 uur, is in de Exim-bron aangetoond en
+  zonder Dovecot nagebootst. Het staat los van Dovecot en kan op DA01 nu al
+  gebeuren. Herstart Exim bij voorkeur niet op drukke momenten; de scripts
+  van dit project herstarten Exim nooit.
+- Een LMTP-aflevering die precies tijdens een reload van Dovecot valt, kan
+  als mislukt worden gemeld terwijl het bericht wel is opgeslagen. Exim biedt
+  het dan later opnieuw aan, wat een dubbel bericht kan geven; er gaat niets
+  verloren. Ook de huidige build van DA01 doet dit.
 - Na een rollback zijn alle kwetsbaarheden terug. De bestaande maatregelen op
   DA01 (o.a. `restart_request_count = 1`, `client_limit = 1`, ManageSieve
   afgeschermd) blijven daarom ook na installatie zinvol; verwijder ze niet.

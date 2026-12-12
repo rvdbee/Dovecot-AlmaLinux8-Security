@@ -10,15 +10,22 @@ aangeraakt. `/etc/dovecot` alleen waar dat er uitdrukkelijk bij staat.
 
 ## Herstelvolgorde
 
+Er zijn vijf mogelijkheden: 1, 2, 3a, 3b en 4. De tijden komen uit de
+AlmaLinux 8-VM van de CI.
+
 | Stap | Middel | Wanneer | Mail onbereikbaar | Getest in de VM |
 |---|---|---|---|---|
-| 1 | Automatische rollback door het installatiescript | Vanzelf, bij elke fout nadat de omschakeling is begonnen | Seconden | Ja, met opgewekte fouten in elke fase |
-| 2 | Handmatige lokale rollback: het rollback-script, zo nodig met de hand uit de back-up | Stap 1 is mislukt (exitcode 4), of je wilt later terug | Seconden | Ja, ook met een rollback die zelf mislukt |
-| 3 | De originele Dovecot opnieuw compileren: via CustomBuild (3a) of met de hand uit dezelfde bronarchieven (3b) | De back-up is onbruikbaar of stap 2 lukt niet | 3b: seconden als Dovecot nog draait, anders zolang het compileren duurt; 3a: onbekend | 3b volledig; 3a alleen de onderdelen zonder DirectAdmin (zie de tabel bij stap 3) |
-| 4 | Volledige VM-restore bij de hostingprovider | Laatste redmiddel | Lang | Nee |
+| 1 | Automatische rollback door het installatiescript | Vanzelf, bij elke fout nadat de omschakeling is begonnen | Seconden | Ja, met opgewekte fouten in elke fase, ook signalen, `kill -9` en stroomuitval |
+| 2 | Handmatige lokale rollback: het rollback-script (2a), zo nodig met de hand uit de back-up (2b) | Stap 1 is mislukt (exitcode 4), of je wilt later terug | 2a: IMAP 4,3 s onbereikbaar, 19 s in totaal | 2a ja, ook met een rollback die zelf mislukt; 2b niet apart |
+| 3a | De originele Dovecot opnieuw laten bouwen door CustomBuild (`da build dovecot`, vastgezet op 2.4.1-4) | De back-up is onbruikbaar of stap 2 lukt niet | Onbekend. Een benadering (rechtstreekse `make install` met Dovecot gestopt) gaf 10 tot 15 s zonder IMAP | Nee, alleen de onderdelen zonder DirectAdmin (zie de tabel bij stap 3) |
+| 3b | De originele Dovecot met de hand compileren uit dezelfde bronarchieven, apart installeren en in één keer omschakelen | 3a faalt, wil downloaden of bouwt een andere versie | Omschakelen 7 tot 8 s, waarvan 2 tot 2,5 s zonder IMAP. Compileren (2,5 tot ruim 4 minuten) kan vooraf, terwijl Dovecot draait | Ja, volledig, met de opdrachten uit dit document |
+| 4 | Volledige VM-restore bij de hostingprovider | Laatste redmiddel | Lang; mail van na de snapshot kan verloren gaan | Nee |
 
 Ga pas naar een volgende stap als de vorige niet kan of mislukt is. Elke stap
 laat de server achter in een toestand waarin de volgende stap nog mogelijk is.
+De installatiehandleiding ([installatiehandleiding.md](installatiehandleiding.md),
+deel C) zet de opdrachten voor stap 1 en 2 los op een rij en verwijst voor
+stap 3 naar dit document.
 
 Zolang een installatie of rollback niet is afgerond, staat `/usr/sbin/dovecot`
 bewust niet op schijf. Niets kan Dovecot dan starten met een half vervangen
@@ -197,6 +204,13 @@ mkdir -p /root/da8-herstel && if [ -e /root/da8-herstel/custom_versions.txt.oors
 { grep -v '^dovecot:' /root/da8-herstel/custom_versions.txt.oorspronkelijk 2>/dev/null; echo 'dovecot:2.4.1-4:'; } > /root/da8-herstel/custom_versions.txt.herstel && cat /root/da8-herstel/custom_versions.txt.herstel > /usr/local/directadmin/custombuild/custom_versions.txt && cat /usr/local/directadmin/custombuild/custom_versions.txt
 ```
 
+Dezelfde twee opdrachten zetten Dovecot ook vast direct na de installatie,
+zodat een automatische CustomBuild-update de gepatchte build niet vervangt
+(installatiehandleiding, stap 9). Is dat gebeurd, sla deze stap dan over;
+`grep '^dovecot:' /usr/local/directadmin/custombuild/custom_versions.txt`
+toont dan `dovecot:2.4.1-4:`. De bewaarde oorspronkelijke versie in
+`/root/da8-herstel` is dan die van vóór de installatie, en 3.7 zet die terug.
+
 `versions.txt` van DirectAdmin 1.717 heeft geen aparte regel voor Pigeonhole.
 De naam van het archief in de cache (`dovecot-pigeonhole-2.4.1-4.tar.gz`)
 wijst erop dat CustomBuild de versie van Pigeonhole van die van Dovecot
@@ -349,7 +363,7 @@ nog de inhoud van het artifact hebben en sinds `begin` niet opnieuw zijn
 geschreven; de tweede verwijdert precies die bestanden. Beide weigeren als
 het masterprogramma niet nieuwer is dan `begin`, want dan is de herbouw niet
 geïnstalleerd of is de markering daarna opnieuw gezet. Het artifact staat
-hier op de plaats uit `deploy/LEESMIJ.md`.
+hier op de plaats uit de installatiehandleiding (stap 1): `/root/da8`.
 
 <!-- test: cb-resten -->
 ```sh
@@ -388,7 +402,7 @@ find /usr/sbin /usr/bin /usr/lib64/dovecot /usr/libexec/dovecot /usr/include/dov
 ```
 
 Verwijder ook de cronregel van de bewaking als je die had aangemaakt
-(`deploy/LEESMIJ.md` noemt `/etc/cron.d/da8-security`). De map
+(`/etc/cron.d/da8-security`, installatiehandleiding stap 9). De map
 `/root/da8-herstel` en de opzijgezette map mogen weg zodra de oorzaak is
 uitgezocht.
 

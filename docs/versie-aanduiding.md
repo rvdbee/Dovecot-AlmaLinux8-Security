@@ -20,22 +20,29 @@ De aanduiding staat in `build/build.env` (`BUILD_REVISION`).
 Technisch zou dat kunnen (Dovecot leest de versie uit het bestand `version`; de
 ABI-versie blijft dan `2.4.ABIv1`), maar het heeft nadelen:
 
-1. **DirectAdmin CustomBuild** leest de geïnstalleerde versie met
-   `/usr/sbin/dovecot --version` (deze aanroep staat letterlijk in de
-   DirectAdmin-binary) en vergelijkt het eerste veld met `versions.txt` /
-   `custom_versions.txt`. Met een afwijkend eerste veld ziet CustomBuild een
-   onbekende versie; met `2.4.1-4` blijft het gedrag precies zoals nu.
+1. **DirectAdmin CustomBuild** vergelijkt de geïnstalleerde versie met
+   `versions.txt` / `custom_versions.txt`. Hoe het die versie bepaalt, is niet
+   openbaar gedocumenteerd. Met een ongewijzigd versienummer is er voor
+   CustomBuild in elk geval geen onbekende versie; met een eigen versienummer
+   zou het gedrag onvoorspelbaar zijn. Getest is dit niet: dat kan alleen op
+   een gelicenseerde DirectAdmin-server.
 2. **Configuratieversie**: Dovecot leidt `dovecot_config_version`-controles af
    van `PACKAGE_VERSION`. Ongewijzigd laten voorkomt elk risico daar.
-3. **Plugins en Pigeonhole** worden gecontroleerd op de ABI-versie; die blijft
-   in beide varianten gelijk, maar met een ongewijzigd versienummer blijft ook
-   alle tooling (o.a. DirectAdmins losse `maildirlock`) gegarandeerd compatibel.
+3. **Plugins en Pigeonhole** worden bij het laden gecontroleerd op de
+   ABI-versie (`2.4.ABIv1`); die blijft in beide varianten gelijk.
 
 Daarom wordt alleen het **revisiedeel tussen haakjes** uitgebreid. Dat is
 duidelijk zichtbaar in `--version`, in de logs en in de ManageSieve-/IMAP-
 implementatiestring, zonder te suggereren dat het een officiële
 DirectAdmin- of Dovecot-release is. De build-README en het artifact vermelden
 expliciet dat het een eigen, niet-officiële build is.
+
+Let op: een gelijk versienummer en een gelijke ABI-versie betekenen **niet**
+dat modules of programma's van de originele build bij deze build passen. De
+patches veranderen de indeling van interne structuren zonder de ABI-versie te
+verhogen (`docs/productie-gereedheid.md` §7). Daarom vervangt de installatie
+alle onderdelen tegelijk en geeft de preflight FAIL bij elk gecompileerd
+Dovecot-onderdeel dat niet uit het artifact komt.
 
 ## Hoe het wordt toegepast
 
