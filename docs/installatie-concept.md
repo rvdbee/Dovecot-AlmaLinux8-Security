@@ -11,7 +11,7 @@ Zie ook: `docs/rollback.md`, `docs/installatievereisten.md`,
 
 > **Vervangen door de scripts in `deploy/`** (fase 2). Gebruik
 > `deploy/install-da8-security.sh` en `deploy/rollback-da8-security.sh`
-> volgens `deploy/LEESMIJ.md`. Die doen hetzelfde met meer controles:
+> volgens `docs/installatiehandleiding.md`. Die doen hetzelfde met meer controles:
 > attestatie-SHA-256, validatie in een privé mount-namespace, back-up met
 > controle, atomair vervangen, gezondheidscontrole en automatische rollback.
 > Ze zijn in een AlmaLinux 8-VM getest (`docs/productie-gereedheid.md` §5).

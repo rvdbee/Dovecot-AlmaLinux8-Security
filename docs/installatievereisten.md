@@ -1,10 +1,10 @@
 # Installatievereisten
 
 Voor de build `2.4.1-4 (7d8c0e5759+da8-security.1)`. Dit beschrijft wat een
-server nodig heeft. De installatie gaat met de scripts in `deploy/` (zie
-`deploy/LEESMIJ.md`) en mag alleen met expliciete toestemming worden
-uitgevoerd. Het bewijs en de GO/NO-GO-criteria staan in
-`docs/productie-gereedheid.md`.
+server nodig heeft. De installatie gaat met de scripts in `deploy/`, stap
+voor stap volgens `docs/installatiehandleiding.md`, en mag alleen met
+expliciete toestemming worden uitgevoerd. Het bewijs en de GO/NO-GO-criteria
+staan in `docs/productie-gereedheid.md`.
 
 ## Systeem
 
@@ -70,8 +70,8 @@ CustomBuild met 2.4.5 spelen hier niet.
   actieve maatregelen (`auth_cache_size = 0`, `auth_mechanisms = plain`,
   `restart_request_count = 1` voor `imap-login`, `client_limit = 1` voor
   `imap`). Vergelijk vóór installatie de uitvoer van `doveconf -n` op de
-  server met de vingerafdruk in het artifact:
-  `doveconf -n | /usr/libexec/platform-python -I reports/tools/conf_digest.py compare reports/tests/doveconf-n.vingerafdruk.txt -`.
+  server met de vingerafdruk in de oplevering (`reports/tests/`); de opdracht
+  staat in `docs/installatiehandleiding.md`, stap 2.
 - `dovecot_storage_version = 2.4.0` (DirectAdmin-standaard) activeert het
   nieuwe indexformaat van de THREAD-fix (CVE-2026-40017). Na een rollback
   bouwt de oude versie dat bestand gewoon opnieuw op (zie `docs/rollback.md`).

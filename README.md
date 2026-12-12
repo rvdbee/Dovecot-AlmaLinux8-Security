@@ -16,7 +16,8 @@ vervangen.
 > in tijdelijke CI-VM's getest. Dat is geen volledige vervanging. Wat wel en
 > niet is aangetoond, en de GO/NO-GO-criteria, staan in
 > `docs/productie-gereedheid.md`. Installeren gaat alleen met de scripts in
-> `deploy/` (`deploy/LEESMIJ.md`) en alleen na toestemming van de eigenaar.
+> `deploy/`, stap voor stap volgens `docs/installatiehandleiding.md`, en
+> alleen na toestemming van de eigenaar.
 
 ## Waarom
 
@@ -36,7 +37,7 @@ DirectAdmin-compilatieopties.
   `docs/patches.md`.
 - Wat niet is opgelost of aangetoond: `docs/resterende-risicos.md`.
 
-## Stand van de verificatie (11 december 2026)
+## Stand van de verificatie (12 december 2026)
 
 ### Fase 1: build, patches en beveiliging
 
@@ -98,8 +99,30 @@ Details, grenzen en GO/NO-GO-criteria: `docs/productie-gereedheid.md`.
 | ABI | 0 incompatibele wijzigingen volgens `abidiff`, wel 22 structuren met een andere indeling. Daarom blokkeert de preflight actieve plugins en doveadm-plugins die niet uit het artifact komen |
 | FTS (Xapian/flatcurve) | Onderzocht, niet gebouwd. Gebruikt DA01 FTS, dan weigert de preflight de installatie |
 
-Oordeel: **kandidaat, niet productiegereed verklaard.** Wat alleen op DA01
-kan worden gecontroleerd, staat in §14 van `docs/productie-gereedheid.md`.
+### Fase 3: herstel, review, langdurige test en afronding
+
+De deploy-scripts zijn kritisch nagelopen en verbeterd, het herstel door de
+originele Dovecot opnieuw te compileren is uitgewerkt en getest, en er is een
+stabiliteitstest van 3 uur gedraaid. Details: `docs/productie-gereedheid.md`.
+
+| Onderdeel | Resultaat |
+|---|---|
+| Installatie, rollback en foutscenario's (VM) | **47 van 47 geslaagd**; bij 23 is de fout van buitenaf opgewekt (signalen, `kill -9`, schrijffouten, stroomuitval) |
+| Herstel door de originele Dovecot opnieuw te compileren (VM) | **115 van 115 controles**; omschakelen in 7 tot 8 s, waarvan 2 tot 2,5 s zonder IMAP |
+| Integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB 10.6 Community (VM) | **9 van 9 mailstromen**; installatie onder belasting met hoogstens 0,8 s zonder IMAP-login en 0 van 52 berichten verloren. DA01 gebruikt MariaDB 10.6 Enterprise; die is niet getest. Dovecot zelf gebruikt in de DirectAdmin-configuratie geen database |
+| Stabiliteitstest van 3 uur (VM, gepatcht naast referentie) | **Formeel niet geslaagd, oorzaak buiten de patch**: 1 van 39.154 berichten verloren door gedrag van Exim 4.100.3 bij een eigen herstart (in de Exim-bron aangetoond en zonder Dovecot nagebootst), en in beide builds 1 LMTP-aflevering die rond een reload als mislukt werd gemeld terwijl het bericht er was. Verder geen verschil: zo'n 408.000 bewerkingen per build, 0 fouten buiten herstarts, 0 crashes, geen geheugengroei ([run 48951438040](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48951438040)) |
+| ABI | Elke module of elk programma op de server dat niet uit het artifact komt, is NO-GO, zonder uitzondering |
+
+**Eindartifact:** `dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz` uit
+[run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827)
+op `main` (commit `fc46717`), SHA-256 `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`, met attestatie. Welke
+testresultaten precies op dit bestand betrekking hebben, staat in §10 van
+`docs/productie-gereedheid.md`.
+
+Oordeel: **kandidaat, klaar voor de eigen controles op DA01; niet
+productiegereed verklaard.** Wat alleen op DA01 kan worden gecontroleerd,
+staat in §14 van `docs/productie-gereedheid.md`; de stappen, met elke
+opdracht los op één regel, in `docs/installatiehandleiding.md`.
 
 **Installeer niets op DA01** zonder expliciete toestemming van de eigenaar.
 Er is geen testserver met DirectAdmin; de vervangende tests in CI en de
@@ -111,10 +134,13 @@ grenzen daarvan staan in `docs/productie-gereedheid.md`.
 |---|---|
 | **Build en test** (`build-test.yml`) | Herkomst van de patches bewijzen; gepatchte build en referentiebuild (zoals nu op de server) compileren met GCC 8.5 in `almalinux:8`; upstream-unittests en Sieve-testsuite; functionele tests met de DirectAdmin-configuratie; CVE-regressietests (referentie vs. gepatcht); installatie- en rollbacktest; eenheidstests van de deploy-scripts; geheimen-scan; installatie-artifact; in een AlmaLinux 8-VM (KVM, systemd): installatie, rollback en foutscenario's met de echte scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB; belasting- en stabiliteitstest; ABI-vergelijking (abidiff); oplevering met SBOM, provenance, checksums en (op `main`) attestatie. Handmatig te starten met `hergebruik_run` om alleen de tests opnieuw te draaien met de builds van een eerdere run. |
 | **Broninventarisatie** (`source-inventory.yml`) | Debian-bron, upstream-tarballs en DirectAdmin CustomBuild ophalen en cryptografisch verifiëren; Debian-reeks proefsgewijs toepassen. |
+| **Stabiliteitstest (langdurig)** (`stabiliteit.yml`) | Handmatig te starten: de gepatchte build en de referentie elk in een eigen AlmaLinux 8-VM met Exim, Roundcube en MariaDB, urenlang onder belasting met herstarts en reloads; 12 harde controles per build en een vergelijking. |
 | **Security-watch** (`security-watch.yml`) | Twee keer per week: nieuwe Debian-revisies, adviezen, upstream-releases, CVE's, wijzigingen bij DirectAdmin en het einde van de Debian-ondersteuning. Maakt GitHub-issues; neemt zelf niets op. |
 
 Het installatie-artifact staat bij een groene run van *Build en test*
 (Actions → run → Artifacts): `dovecot-2.4.1-4-da8-security.1-el8.x86_64`.
+GitHub bewaart het 90 dagen. Het eindartifact komt uit run 48976039827; ophalen
+en controleren: `docs/installatiehandleiding.md`, stap 1.
 
 ## Structuur
 
@@ -136,13 +162,15 @@ docs/                documentatie (zie hieronder)
 ## Documentatie
 
 - `docs/productie-gereedheid.md`: wat is getest, wat niet, risico's en GO/NO-GO-criteria
-- `deploy/LEESMIJ.md`: preflight, installatie, rollback en bewaking voor de beheerder
+- `docs/installatiehandleiding.md`: stap voor stap op DA01, van controle tot herstel, elke opdracht los op één regel
+- `docs/rollback.md`: de vijf herstelmogelijkheden met alle opdrachten
+- `deploy/LEESMIJ.md`: de scripts voor preflight, installatie, rollback en bewaking (zit ook in het artifact)
 - `docs/cve-matrix.md`, `docs/patches.md`: CVE's en patches (gegenereerd)
 - `docs/resterende-risicos.md`: wat nog openstaat
 - `docs/herkomst-en-verificatie.md`, `docs/supply-chain.md`: bronnen, vertrouwensketen, CI-beveiliging
 - `docs/versie-aanduiding.md`: waarom `+da8-security.N` in de revisie
-- `docs/installatievereisten.md`, `docs/installatie-concept.md`, `docs/rollback.md`
-- `docs/directadmin-integratie.md`: CustomBuild, voorkomen van stil overschrijven, terug naar officieel
+- `docs/installatievereisten.md`; `docs/installatie-concept.md` (vervangen door de scripts, alleen ter referentie)
+- `docs/directadmin-integratie.md`: CustomBuild, voorkomen dat updates de build overschrijven, terug naar officieel
 - `docs/onderhoud.md`: Security-watch en het opnemen van nieuwe backports
 
 ## Afspraken
