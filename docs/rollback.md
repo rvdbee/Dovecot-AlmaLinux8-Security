@@ -299,7 +299,7 @@ gelukt. `/etc/dovecot` wordt niet aangeraakt.
 
 <!-- test: cb-hand-installeren -->
 ```sh
-touch /root/da8-herstel/begin; systemctl stop dovecot; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x dovecot > /dev/null || pgrep -f '^dovecot/' > /dev/null || break; sleep 3; done; if pgrep -x dovecot > /dev/null || pgrep -f '^dovecot/' > /dev/null; then echo "NIET OMGESCHAKELD: er draaien nog Dovecot-processen. Er is geen bestand gewijzigd. Bekijk ze met: ps -ef | grep dovecot. Herhaal daarna deze opdracht."; else rm -f /usr/sbin/dovecot; if tar -C / --no-overwrite-dir --exclude=usr/sbin/dovecot -xpmzf /root/da8-herstel/origineel.tar.gz && ldconfig && tar -C / --no-overwrite-dir -xpmzf /root/da8-herstel/origineel.tar.gz usr/sbin/dovecot; then restorecon -RF /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dsync /usr/bin/dovecot-sysreport /usr/bin/sieve* /usr/lib64/dovecot /usr/libexec/dovecot > /dev/null 2>&1; systemctl daemon-reload; systemctl reset-failed dovecot > /dev/null 2>&1; systemctl restart dovecot; sleep 5; systemctl is-active dovecot; /usr/sbin/dovecot --version; else echo "INSTALLEREN MISLUKT: /usr/sbin/dovecot staat nu bewust niet op schijf. Herhaal deze opdracht of ga naar stap 4."; fi; fi
+touch /root/da8-herstel/begin; systemctl stop dovecot; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x dovecot > /dev/null || pgrep -f '^dovecot/' > /dev/null || break; sleep 3; done; if pgrep -x dovecot > /dev/null || pgrep -f '^dovecot/' > /dev/null; then echo "NIET OMGESCHAKELD: er draaien nog Dovecot-processen. Er is geen bestand gewijzigd. Bekijk ze met: ps -ef | grep dovecot. Herhaal daarna deze opdracht."; else rm -f /usr/sbin/dovecot; if tar -C / --no-overwrite-dir --exclude=usr/sbin/dovecot -xpmzf /root/da8-herstel/origineel.tar.gz && ldconfig && tar -C / --no-overwrite-dir -xpmzf /root/da8-herstel/origineel.tar.gz usr/sbin/dovecot; then restorecon -RF /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dovecot-sysreport /usr/bin/sieve* /usr/lib64/dovecot /usr/libexec/dovecot > /dev/null 2>&1; systemctl daemon-reload; systemctl reset-failed dovecot > /dev/null 2>&1; systemctl restart dovecot; sleep 5; systemctl is-active dovecot; /usr/sbin/dovecot --version; else echo "INSTALLEREN MISLUKT: /usr/sbin/dovecot staat nu bewust niet op schijf. Herhaal deze opdracht of ga naar stap 4."; fi; fi
 ```
 
 De uitvoer moet eindigen met `active` en `2.4.1-4 (7d8c0e5759)`. Bij `NIET
@@ -312,7 +312,7 @@ opdracht herhalen is veilig.
 ```sh
 /usr/sbin/dovecot --version
 grep -a -o '2\.4\.1-4 ([0-9a-f]*[^)]*)' /usr/lib64/dovecot/libdovecot-sieve.so | sort -u
-find /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dsync /usr/bin/dovecot-sysreport /usr/bin/sieve* /usr/lib64/dovecot /usr/libexec/dovecot ! -type d ! -newer /root/da8-herstel/begin
+find /usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dovecot-sysreport /usr/bin/sieve* /usr/lib64/dovecot /usr/libexec/dovecot ! -type d ! -newer /root/da8-herstel/begin
 ldd /usr/lib64/dovecot/libdovecot-compression.so | grep -c -E 'libz\.so|libbz2\.so|liblz4\.so|libzstd\.so'
 diff -r /root/da8-herstel/etc-dovecot.voor /etc/dovecot && echo "configuratie ongewijzigd"
 (cd /root/da8-herstel/etc-dovecot.voor && find . -printf '%m %u:%g %p\n' | sort) | diff - <(cd /etc/dovecot && find . -printf '%m %u:%g %p\n' | sort) && echo "rechten ongewijzigd"

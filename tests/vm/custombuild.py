@@ -218,7 +218,7 @@ ARTO.scan()
 ARTO.inspect()
 INSTALL_CMD = [os.path.join(DEPLOY, "install-da8-security.sh"), "--artifact", ADMIN_ART, "--sha256", SHA, "--apply",
                "--yes", "--allow-warnings"] + TEST_ACCOUNT
-CODE_PATHS = ("/usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dsync /usr/bin/dovecot-sysreport "
+CODE_PATHS = ("/usr/sbin/dovecot /usr/bin/doveadm /usr/bin/doveconf /usr/bin/dovecot-sysreport "
               "/usr/bin/sieve* /usr/lib64/dovecot /usr/libexec/dovecot")
 
 
@@ -257,6 +257,12 @@ def tree(extra=()):
 
 def present(man):
     return dict((r, m) for r, m in man.items() if m is not None)
+
+
+def elf_files(man):
+    """De gecompileerde bestanden (programma's, bibliotheken en modules) in
+    een manifest van aanwezige paden."""
+    return [rel for rel in sorted(man) if man[rel]["type"] == "f" and inv.is_elf("/" + rel)]
 
 
 def protected():
@@ -652,6 +658,16 @@ def s_install(st):
         for l in out.strip().splitlines()[-40:]:
             log("    | " + l[:300])
     BASE["installed"] = tree(BASE["ref"])
+    # Positieve controle voor de vergelijking na de herbouw: nu moet ELK
+    # gecompileerd bestand de inhoud van het artifact hebben. Zo is bewezen
+    # dat die vergelijking gepatchte code herkent, en ligt vast om welke
+    # bestanden het gaat (geen vast getal in de test).
+    inst = present(BASE["installed"])
+    BASE["elf"] = elf_files(inst)
+    same = [rel for rel in BASE["elf"] if ARTO.manifest.get(rel) == inst[rel].get("sha256")]
+    st.check(bool(BASE["elf"]) and same == BASE["elf"],
+             "na de installatie heeft elk programma, elke bibliotheek en elke module de inhoud van het artifact "
+             "(%d ELF-bestanden, %d gelijk aan het artifact)" % (len(BASE["elf"]), len(same)))
     bdir = state().get("back-up", "")
     plan = fl.load_json(os.path.join(bdir, "plan.json"))
     BASE["added"] = sorted(plan.get("toegevoegd", []))
@@ -758,10 +774,13 @@ def code_checks(st, what, full_labels=True):
     st.check(not lab, "%s: SELinux-%s gelijk aan de uitgangssituatie (%d bestanden, %d verschillen)" % (
         what, "labels" if full_labels else "typen", len(both), len(lab)))
     files = [rel for rel in sorted(b) if b[rel]["type"] == "f"]
-    elf = [rel for rel in files if inv.is_elf("/" + rel)]
+    elf = elf_files(b)
     patched = [rel for rel in elf if ARTO.manifest.get(rel) == b[rel].get("sha256")]
-    st.check(len(elf) > 100 and not patched, "%s: geen enkel programma, bibliotheek of module heeft nog de inhoud van de "
-             "gepatchte build (%d ELF-bestanden; gelijk aan het artifact: %s)" % (what, len(elf), patched[:5] or "geen"))
+    odd = sorted(set(elf) ^ set(BASE.get("elf", ())))
+    st.check(bool(elf) and not odd and not patched,
+             "%s: dezelfde %d programma's, bibliotheken en modules als na de installatie van de gepatchte build "
+             "(verschil: %s), en geen ervan heeft nog de inhoud van die build (gelijk aan het artifact: %s)" % (
+                 what, len(elf), odd[:5] or "geen", patched[:5] or "geen"))
     mark = os.stat(H + "/begin").st_mtime
     old = [rel for rel in sorted(b) if inv.is_code(rel) and os.lstat("/" + rel).st_mtime <= mark]
     st.check(not old, "%s: elk bestand in de mappen met code is opnieuw geschreven sinds de beginmarkering "
