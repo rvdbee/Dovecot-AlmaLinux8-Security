@@ -27,6 +27,13 @@ on:
           Leeg: de laatste geslaagde run op main.
         required: false
         default: ''
+      onderzoek_run:
+        description: >-
+          Alleen nalezen: run-ID van een eerdere stabiliteitstest. Er wordt dan
+          niets getest; de job drukt uit de opgeslagen resultaten af wat er
+          met een verloren of geweigerd bericht is gebeurd.
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'tests/stability/**'
@@ -49,6 +56,9 @@ defaults:
 jobs:
   bron:
     name: Bron bepalen (builds van een eerdere run)
+    # Bij "alleen nalezen" wordt er niets getest: deze job en alles wat erop
+    # volgt, wordt dan overgeslagen.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.onderzoek_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -235,3 +245,32 @@ jobs:
           name: stabiliteit-vergelijking
           path: out/vergelijking
           retention-days: 90
+
+  # Alleen nalezen (invoer onderzoek_run): wat is er in een eerdere run met een
+  # verloren of geweigerd bericht gebeurd? Leest de opgeslagen resultaten van
+  # die run en drukt de relevante regels af. Test niets en wijzigt niets.
+  onderzoek:
+    name: Opgeslagen resultaten van een eerdere run nalezen
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.onderzoek_run != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          run-id: ${{ inputs.onderzoek_run }}
+          github-token: ${{ github.token }}
+          name: stabiliteit-referentie
+          path: in/stabiliteit-referentie
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          run-id: ${{ inputs.onderzoek_run }}
+          github-token: ${{ github.token }}
+          name: stabiliteit-gepatcht
+          path: in/stabiliteit-gepatcht
+      - name: Verloren en geweigerde berichten natrekken
+        run: python3 tests/stability/trace.py in
