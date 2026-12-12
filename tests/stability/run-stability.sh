@@ -61,9 +61,20 @@ collect() {
   vm_get /tmp/out.tgz "$T/out.tgz" && tar -xzf "$T/out.tgz" -C "$T" && cp -a "$T/out/." "$OUT/" || true
 }
 
+# Toestand van de test in de VM, in het joblog (de artifacts zijn niet overal
+# te downloaden). Alleen synthetische gegevens; aangehaalde teksten met een
+# $ (expansies uit exim.conf in foutmeldingen van Exim) worden weggelaten.
+diagnose() {
+  echo "::group::Toestand van de test in de VM"
+  vm_ssh_t 120 'sudo sh -c "systemctl status da8-soak --no-pager 2>&1 | head -n 12; echo; cat /opt/da8/out/exitcode 2>/dev/null; echo; tail -n 5 /opt/da8/out/voortgang.txt 2>/dev/null; echo; tail -n 80 /opt/da8/out/soak.log 2>/dev/null"' 2>/dev/null \
+    | sed -E 's/"[^"]*[$][^"]*"/<expansie uit exim.conf weggelaten>/g' | cut -c1-400 || true
+  echo "::endgroup::"
+}
+
 fail() {  # fail <tekst>: resultaat zonder meting
   echo "::endgroup::"
   annotate error "Stabiliteitstest ($LABEL)" "$1"
+  diagnose
   collect
   [ -f "$OUT/resultaat.json" ] || printf '{"label": "%s", "oordeel": {"ok": false, "controles": [{"wat": "%s", "ok": false}]}}\n' "$LABEL" "$1" > "$OUT/resultaat.json"
   printf '# Stabiliteitstest (%s)\n\nResultaat: **MISLUKT**: %s\n' "$LABEL" "$1" | tee "$OUT/resultaat.md" | summary
@@ -114,7 +125,9 @@ LIMIT=$(( SECS + ${SOAK_AFTER_LIMIT:-1800} ))
 t0=$SECONDS; tp=$SECONDS; misses=0; rc=""
 while :; do
   sleep 30
-  st="$(vm_ssh_t 60 'cat /opt/da8/out/exitcode 2>/dev/null || echo loopt; tail -n 1 /opt/da8/out/voortgang.txt 2>/dev/null' 2>/dev/null)" || st=""
+  # De opdracht in de VM slaagt altijd; alleen een mislukte SSH-verbinding
+  # geeft hier een lege uitkomst.
+  st="$(vm_ssh_t 60 'sudo sh -c "cat /opt/da8/out/exitcode 2>/dev/null || echo loopt; tail -n 1 /opt/da8/out/voortgang.txt 2>/dev/null; true"' 2>/dev/null)" || st=""
   if [ -z "$st" ]; then
     misses=$((misses + 1))
     [ "$misses" -lt 20 ] || { tail -n 40 "$T/vm/console.log" 2>/dev/null | cut -c1-200 || true; fail "de VM reageert niet meer (10 minuten geen SSH)"; }
@@ -131,7 +144,7 @@ while :; do
   fi
 done
 echo "Test in de VM klaar na $((SECONDS - t0)) s (exitcode $rc)"
-vm_ssh_t 120 'sudo tail -n 60 /opt/da8/out/soak.log' || true
+diagnose
 
 collect
 [ -f "$OUT/resultaat.json" ] || fail "de test heeft geen resultaat opgeleverd (exitcode $rc); zie soak.log"

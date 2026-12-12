@@ -28,6 +28,7 @@ Gebruik (als root in de VM, na provision.sh en mailstack.sh):
   soak.py prepare
   soak.py run <label> <uren> <uitvoermap>
 """
+import ctypes
 import imaplib
 import json
 import multiprocessing
@@ -771,8 +772,8 @@ def cmd_run(label, hours, out):
     rc, version = sh(["dovecot", "--version"])
     if not L.wait_ready(60):
         raise RuntimeError("dovecot niet bereikbaar")
-    ops = multiprocessing.Value("q", 0)
-    errs = multiprocessing.Value("q", 0)
+    ops = multiprocessing.Value(ctypes.c_longlong, 0)
+    errs = multiprocessing.Value(ctypes.c_longlong, 0)
     stop = multiprocessing.Event()
     state = {"t0": time.time(), "fase": "A", "vensters": []}
     mon = Monitor(out, ops, errs, state)
