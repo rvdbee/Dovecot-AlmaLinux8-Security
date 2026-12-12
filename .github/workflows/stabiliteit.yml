@@ -1,0 +1,237 @@
+# Langdurige stabiliteitstest: uren gecombineerde mailbelasting tegen de
+# referentiebuild en tegen de gepatchte build, elk in een eigen tijdelijke
+# AlmaLinux 8-VM (Dovecot onder systemd met de DirectAdmin-configuratie,
+# Exim, Roundcube, PHP-FPM, MariaDB), en daarna de vergelijking.
+#
+# - Alleen handmatig te starten (Actions > Stabiliteitstest > Run workflow).
+#   Draait niet bij iedere commit; alleen een wijziging van de test zelf
+#   start in een pull request een korte proefrun van enkele minuten.
+# - Bouwt niets opnieuw: de test gebruikt de builds (build-vanilla en
+#   build-patched) van een eerdere run van "Build en test" en stelt daaruit
+#   het installatie-artifact samen, precies zoals die workflow dat doet.
+# - Alleen tijdelijke GitHub-hosted runners; geen verbinding met DA01.
+#   Minimale rechten, geen secrets, geen deployment. Externe actions
+#   vastgezet op commit-SHA.
+name: Stabiliteitstest (langdurig)
+
+on:
+  workflow_dispatch:
+    inputs:
+      uren:
+        description: 'Duur van de belasting per build, in uren (0.05 tot 5)'
+        required: false
+        default: '3'
+      bron_run:
+        description: >-
+          Run-ID van "Build en test" waarvan de builds worden getest.
+          Leeg: de laatste geslaagde run op main.
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - 'tests/stability/**'
+      - '.github/workflows/stabiliteit.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+# Een handmatig gestarte run wordt nooit afgebroken door een volgende; een
+# proefrun in een pull request wel door een nieuwere push.
+concurrency:
+  group: stabiliteit-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bron:
+    name: Bron bepalen (builds van een eerdere run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.bron.outputs.run }}
+      sha: ${{ steps.bron.outputs.sha }}
+      uren: ${{ steps.bron.outputs.uren }}
+    steps:
+      - id: bron
+        name: Duur en bron-run controleren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          IN_UREN: ${{ inputs.uren }}
+          IN_RUN: ${{ inputs.bron_run }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          uren="${IN_UREN:-}"
+          # Proefrun in een pull request: alleen controleren dat de test werkt.
+          if [ "$EVENT" = pull_request ]; then uren=0.1; fi
+          [ -n "$uren" ] || uren=3
+          printf '%s' "$uren" | grep -Eq '^[0-9]+(\.[0-9]+)?$' || { echo "::error::ongeldige duur: $uren"; exit 1; }
+          awk -v u="$uren" 'BEGIN { exit !(u >= 0.05 && u <= 5) }' \
+            || { echo "::error::de duur moet tussen 0.05 en 5 uur liggen (een job op een GitHub-hosted runner mag 6 uur duren)"; exit 1; }
+          run="${IN_RUN:-}"
+          if [ -z "$run" ]; then
+            run="$(gh api "repos/$REPO/actions/workflows/build-test.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+            [ -n "$run" ] || { echo "::error::geen geslaagde run van Build en test op main gevonden"; exit 1; }
+          fi
+          printf '%s' "$run" | grep -Eq '^[0-9]+$' || { echo "::error::geen geldige run-ID: $run"; exit 1; }
+          info="$(gh api "repos/$REPO/actions/runs/$run" --jq '[.path, (.conclusion // "geen"), .head_sha, (.head_branch // "geen"), .event] | @tsv')"
+          IFS=$'\t' read -r path conclusion sha branch event <<< "$info"
+          [ "$path" = ".github/workflows/build-test.yml" ] || { echo "::error::run $run is geen run van Build en test ($path)"; exit 1; }
+          names="$(gh api "repos/$REPO/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name')"
+          for a in build-vanilla build-patched; do
+            printf '%s\n' "$names" | grep -qx "$a" || { echo "::error::run $run heeft geen (niet-verlopen) artifact $a; kies een run met een volledige build"; exit 1; }
+          done
+          [ "$conclusion" = success ] || echo "::warning::bron-run $run is niet als geheel geslaagd ($conclusion); de builds zelf zijn wel aanwezig"
+          {
+            echo "run=$run"
+            echo "sha=$sha"
+            echo "uren=$uren"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Stabiliteitstest"
+            echo
+            echo "- Duur per build: $uren uur"
+            echo "- Builds uit run $run van Build en test (commit \`$sha\`, branch $branch, $event, uitkomst $conclusion)"
+            echo "- Testcode: commit \`$GITHUB_SHA\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  artifact:
+    name: Installatie-artifact uit de builds van de bron-run
+    needs: bron
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.bron.outputs.run }}
+          github-token: ${{ github.token }}
+          name: build-patched
+          path: in/build-patched
+      - name: Opgeleverd artifact van de bron-run (ter vergelijking; mag ontbreken)
+        id: opgeleverd
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.bron.outputs.run }}
+          github-token: ${{ github.token }}
+          name: install-artifact
+          path: in/bron-artifact
+      - name: Hulpmiddelen (officiële AlmaLinux 8-repo's)
+        timeout-minutes: 15
+        run: |
+          . scripts/lib/annotate.sh; . scripts/lib/dnf.sh
+          dnf_check_gpg && dnf_install python3 binutils tar gzip findutils
+      - name: Samenstellen (zelfde script als Build en test)
+        run: scripts/release/make-artifact.sh "$PWD" in/build-patched install-artifact
+      - name: Vergelijken met het artifact van de bron-run
+        env:
+          BRON_RUN: ${{ needs.bron.outputs.run }}
+        run: |
+          . scripts/lib/annotate.sh
+          a="$(ls install-artifact/*.tar.gz)"
+          nieuw="$(sha256sum "$a" | cut -d' ' -f1)"
+          oud=""
+          for b in in/bron-artifact/*.tar.gz; do
+            if [ -f "$b" ]; then oud="$(sha256sum "$b" | cut -d' ' -f1)"; break; fi
+          done
+          {
+            echo "- Getest artifact: \`$(basename "$a")\`, SHA-256 \`$nieuw\`"
+            if [ -z "$oud" ]; then
+              echo "- Run $BRON_RUN heeft geen (niet-verlopen) installatie-artifact om mee te vergelijken."
+            elif [ "$oud" = "$nieuw" ]; then
+              echo "- Dit is byte voor byte het installatie-artifact van run $BRON_RUN."
+            else
+              echo "- Het installatie-artifact van run $BRON_RUN heeft SHA-256 \`$oud\`. De Dovecot-bestanden zijn dezelfde (per bestand gecontroleerd tegen het manifest van de build); de meegeleverde installatiescripts zijn die van de huidige commit."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$oud" > install-artifact/bron-artifact.sha256.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stabiliteit-install-artifact
+          path: install-artifact
+          retention-days: 30
+
+  test:
+    name: Stabiliteit - ${{ matrix.build }}
+    needs: [bron, artifact]
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [referentie, gepatcht]
+    runs-on: ubuntu-24.04
+    # Ruim onder de grens van 6 uur voor een job op een GitHub-hosted runner.
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stabiliteit-install-artifact
+          path: in/install-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.bron.outputs.run }}
+          github-token: ${{ github.token }}
+          name: build-vanilla
+          path: in/build-vanilla
+      - name: Belasting in de VM (${{ needs.bron.outputs.uren }} uur)
+        timeout-minutes: 345
+        env:
+          BUILD: ${{ matrix.build }}
+          UREN: ${{ needs.bron.outputs.uren }}
+          BRON_RUN: ${{ needs.bron.outputs.run }}
+          BRON_SHA: ${{ needs.bron.outputs.sha }}
+        run: tests/stability/run-stability.sh "$PWD" "$BUILD" "$UREN" in/install-artifact in/build-vanilla "out/stabiliteit-$BUILD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stabiliteit-${{ matrix.build }}
+          path: out/stabiliteit-${{ matrix.build }}
+          retention-days: 90
+
+  vergelijking:
+    name: Vergelijking gepatcht tegen referentie
+    needs: [bron, artifact, test]
+    if: ${{ !cancelled() && needs.artifact.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: stabiliteit-referentie
+          path: in/referentie
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: stabiliteit-gepatcht
+          path: in/gepatcht
+      - name: Vergelijken
+        run: |
+          . scripts/lib/annotate.sh
+          rc=0
+          python3 tests/stability/compare.py vergelijk in/referentie/resultaat.json in/gepatcht/resultaat.json out/vergelijking > vergelijking.log || rc=$?
+          cat vergelijking.log
+          summary < out/vergelijking/vergelijking.md
+          [ "$rc" = 0 ] || annotate error "Stabiliteitstest" "de vergelijking is niet geslaagd; zie vergelijking.md"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stabiliteit-vergelijking
+          path: out/vergelijking
+          retention-days: 90

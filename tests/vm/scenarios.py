@@ -686,10 +686,24 @@ def never_mixed(sc):
         sc.check(new == len(CHANGED) or old == len(CHANGED),
                  "masterprogramma aanwezig en de set is compleet (%d nieuw, %d oud van %d)" % (new, old, len(CHANGED)))
     else:
+        # De unit van DirectAdmin is Type=simple: 'systemctl start' meldt dan
+        # al succes zodra systemd het proces heeft afgesplitst, ook als het
+        # programma niet bestaat (systemd 239 kent Type=exec nog niet). Wat
+        # telt is dus niet de exitcode van systemctl, maar dat de start
+        # aantoonbaar strandt op het ontbrekende programma en er niets draait.
+        t = time.time() - 1
         rc, out = sh(["systemctl", "start", "dovecot"], timeout=180)
-        sc.check(rc != 0 and not active(),
-                 "masterprogramma ontbreekt: 'systemctl start dovecot' mislukt en er draait niets "
-                 "(op schijf: %d nieuw, %d oud van %d)" % (new, old, len(CHANGED)))
+        failed, procs = 0, []
+        for _ in range(40):
+            failed = exec_failures(t)
+            procs = [x for x in dinst.inv.dovecot_processes() if not dinst.inv.is_command(x[1])]
+            if failed and not procs and not active():
+                break
+            time.sleep(0.5)
+        sc.check(failed > 0 and not procs and not active(),
+                 "masterprogramma ontbreekt: een start via systemd strandt (203/EXEC in de journal: %d keer, "
+                 "exitcode systemctl %d) en er draait niets (op schijf: %d nieuw, %d oud van %d)%s"
+                 % (failed, rc, new, old, len(CHANGED), "; processen: %s" % procs[:5] if procs else ""))
         sh(["systemctl", "reset-failed", "dovecot"])
     return new, old
 
