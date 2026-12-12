@@ -397,8 +397,8 @@ if [ -n "$MDB" ]; then
   # De handtekening staat afhankelijk van het pakket in een van deze vier velden.
   sig="$(rpm -q --qf '%|RSAHEADER?{%{RSAHEADER:pgpsig}}:{%|DSAHEADER?{%{DSAHEADER:pgpsig}}:{%|SIGPGP?{%{SIGPGP:pgpsig}}:{%|SIGGPG?{%{SIGGPG:pgpsig}}:{geen}|}|}|}|' MariaDB-server)"
   echo "MariaDB-server $(rpm -q --qf '%{VERSION}-%{RELEASE}' MariaDB-server), ondertekend: $sig"
-  want="$(printf '%s' "$MARIADB_SIGNER" | tail -c 16 | tr 'A-F' 'a-f')"
-  printf '%s' "$sig" | tr 'A-F' 'a-f' | grep -q "key id $want" \
+  want="$(printf '%s' "$MARIADB_SIGNER" | tail -c 16)"
+  printf '%s\n' "$sig" | grep -qi "key id ${want}\$" \
     || { echo "::error::MariaDB-server is niet ondertekend met de vastgezette sleutel"; exit 1; }
   rpm -q MariaDB-server --qf '%{VERSION}\n' | grep -q "^${MARIADB_SERIES}\." \
     || { echo "::error::geïnstalleerde MariaDB is niet ${MARIADB_SERIES}"; exit 1; }
