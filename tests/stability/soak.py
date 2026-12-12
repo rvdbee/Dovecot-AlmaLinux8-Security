@@ -63,6 +63,12 @@ ID_RE = re.compile(r'\[soak:([a-z0-9]+-\d+-\d+)\]')
 CORRUPT_RE = re.compile(r'[Cc]orrupt|[Bb]roken|fscking|Inconsisten|[Dd]uplicate (uid|file)|lost sync|'
                         r'index file .* (reset|recreat)|Transaction log .* (reset|lost)')
 SESSION_COMMS = ("imap", "pop3", "managesieve", "lmtp")
+# Begin van een regel in de Dovecot-logbestanden: tijdstip en dienst.
+LOG_LINE_RE = re.compile(r'^([A-Z][a-z]{2}) +(\d+) (\d\d):(\d\d):(\d\d) ([A-Za-z0-9_-]+)[(:]')
+MONTHS = dict((m, i + 1) for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()))
+# Meldingen tot zoveel seconden na een herstart of reload tellen als "tijdens
+# de herstart": processen met een open sessie sluiten dan nog af.
+RESTART_GRACE = 30
 
 
 def tag(kind, idx, seq):
@@ -828,7 +834,7 @@ def cmd_run(label, hours, out):
     res["bewerkingen"], res["fouten"] = collect_workers(out, state["vensters"])
     res["berichten"] = verify_messages(out)
     res["indexen"] = verify_indexes()
-    res["logs"] = scan_logs(offs)
+    res["logs"] = scan_logs(offs, state["vensters"])
     res["oordeel"] = verdict(res)
     L.save(out, "resultaat.json", res)
     print(json.dumps(res["oordeel"], indent=1, ensure_ascii=False), flush=True)
@@ -1165,13 +1171,50 @@ def verify_indexes():
     return res
 
 
-def scan_logs(offs):
+def log_line_info(line, now=None):
+    """Tijdstip (epoch, in de tijdzone van de VM) en dienstnaam van een regel
+    uit een Dovecot-logbestand; (None, None) als de regel anders begint. Het
+    jaar staat niet in de regel: het is dit jaar, of vorig jaar als het
+    tijdstip anders in de toekomst zou liggen."""
+    m = LOG_LINE_RE.match(line)
+    if not m or m.group(1) not in MONTHS:
+        return None, None
+    now = time.time() if now is None else now
+    year = time.localtime(now).tm_year
+    try:
+        t = time.mktime((year, MONTHS[m.group(1)], int(m.group(2)), int(m.group(3)), int(m.group(4)),
+                         int(m.group(5)), 0, 0, -1))
+        if t > now + 86400:
+            t = time.mktime((year - 1, MONTHS[m.group(1)], int(m.group(2)), int(m.group(3)), int(m.group(4)),
+                             int(m.group(5)), 0, 0, -1))
+    except (ValueError, OverflowError):
+        return None, m.group(6)
+    return t, m.group(6)
+
+
+def in_restart_window(t, windows):
+    """Valt tijdstip t in een herstart of reload van fase B (met uitloop)?"""
+    if t is None:
+        return False
+    for w in windows or []:
+        if w.get("soort") == "herstart-exim":
+            continue
+        # De logregel heeft hele seconden; het venster begint dus een seconde eerder.
+        if w["begin"] - 1.5 <= t <= w["eind"] + RESTART_GRACE:
+            return True
+    return False
+
+
+def scan_logs(offs, windows=None):
     """Dovecot-logs sinds het begin van de test: crashes, fatale fouten en
     meldingen over beschadigde indexen; verder de paniclog van Exim en
-    coredumps."""
+    coredumps. Per soort melding ook welke diensten haar schreven en hoeveel
+    ervan tijdens een herstart of reload vielen: bij het stoppen van alle
+    processen tegelijk hangt het van de volgorde af welke meldingen
+    verschijnen."""
     res = L.log_markers(offs)
     res["crashes_aantal"], res["fataal_aantal"] = len(res["crashes"]), len(res["fataal"])
-    corrupt, errors, counts = [], {}, {}
+    corrupt, errors, counts, during, services = [], {}, {}, {}, {}
     for n in sorted(os.listdir("/var/log")):
         if not (n.startswith("dovecot") and n.endswith(".log")):
             continue
@@ -1188,10 +1231,16 @@ def scan_logs(offs):
                 key = re.sub(r'<[^>]*>|\b[0-9a-f]{8,}\b|\d+|/[^\s:]+', '#', msg)[:140]
                 counts[key] = counts.get(key, 0) + 1
                 errors.setdefault(key, msg[:300])
+                t, service = log_line_info(line)
+                if in_restart_window(t, windows):
+                    during[key] = during.get(key, 0) + 1
+                if service:
+                    services.setdefault(key, set()).add(service)
     res["index_meldingen_aantal"] = len(corrupt)
     res["index_meldingen"] = corrupt[:30]
     top = sorted(counts.items(), key=lambda kv: -kv[1])[:25]
-    res["meldingen_per_soort"] = [{"aantal": c, "voorbeeld": errors[k]} for k, c in top]
+    res["meldingen_per_soort"] = [{"aantal": c, "voorbeeld": errors[k], "tijdens_herstart": during.get(k, 0),
+                                   "diensten": sorted(services.get(k, ()))[:8]} for k, c in top]
     panic = ""
     for p in ("/var/log/exim/paniclog", "/var/spool/exim/log/paniclog"):
         try:

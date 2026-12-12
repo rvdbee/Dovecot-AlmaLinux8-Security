@@ -256,6 +256,15 @@ def series_lines(builds):
     return L
 
 
+def kind_context(k):
+    """Bij een soort logmelding: hoeveel ervan tijdens een herstart of reload
+    vielen en welke diensten haar schreven (als de test dat heeft vastgelegd)."""
+    if "tijdens_herstart" not in k:
+        return ""
+    return " (%d tijdens een herstart of reload; dienst: %s)" % (
+        k["tijdens_herstart"], ", ".join(k.get("diensten") or []) or "onbekend")
+
+
 def log_lines(builds):
     L = []
     for name, r in builds:
@@ -264,7 +273,7 @@ def log_lines(builds):
         L.append("%s: %d soort(en) Error/Warning-regels in de Dovecot-logs%s" % (
             name.capitalize(), len(kinds), ":" if kinds else "."))
         for k in kinds[:12]:
-            L.append("- %d x `%s`" % (k["aantal"], k["voorbeeld"][:200].replace("`", "'")))
+            L.append("- %d x `%s`%s" % (k["aantal"], k["voorbeeld"][:200].replace("`", "'"), kind_context(k)))
         for note in g(r, "fouten", "opmerkingen", default=[]):
             L.append("")
             L.append("%s: opmerking van de test: %s" % (name.capitalize(), mf_safe(note)))
@@ -538,7 +547,14 @@ def compare(ref, pat):
     if new:
         st = "WARNING"
         det.append("alleen in de gepatchte build:")
-        det += ["%d x %s" % (k["aantal"], k["voorbeeld"][:180]) for k in new[:8]]
+        det += ["%d x %s%s" % (k["aantal"], k["voorbeeld"][:180], kind_context(k)) for k in new[:8]]
+        if all("tijdens_herstart" in k and k["tijdens_herstart"] == k["aantal"] for k in new):
+            det.append("alle nieuwe soorten komen alleen voor tijdens een herstart of reload: bij het stoppen van "
+                       "alle processen tegelijk bepaalt de volgorde welke meldingen verschijnen")
+    only_ref = [kr[k] for k in sorted(kr) if k not in kp]
+    if only_ref:
+        det.append("alleen in de referentiebuild:")
+        det += ["%d x %s%s" % (k["aantal"], k["voorbeeld"][:180], kind_context(k)) for k in only_ref[:8]]
     if (tp["fataal"] or 0) > (tr["fataal"] or 0) + 5:
         st = "WARNING"
     check("logs", "Geen nieuwe soorten foutmeldingen in de Dovecot-logs", st, det)
