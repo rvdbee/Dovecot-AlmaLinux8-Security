@@ -1691,6 +1691,8 @@ def maildirlock_works(sc, label):
 def sc_da_maildirlock(sc):
     sc.check(os.path.isfile(DA_MAILDIRLOCK_BUILT), "maildirlock uit de DirectAdmin-bron gebouwd tegen de referentiebuild")
     sh(["install", "-o", "root", "-g", "root", "-m", "755", DA_MAILDIRLOCK_BUILT, FOREIGN_PROG], check=True)
+    rc, dyn = sh(["readelf", "-d", FOREIGN_PROG])
+    sc.check("Library rpath: [%s]" % LIBDIR in dyn, "RPATH %s, zoals bij het programma van CustomBuild" % LIBDIR)
     try:
         ok, why = sh_profile()
         sc.check(ok, "profiel van het DirectAdmin-programma klopt: %s" % why)

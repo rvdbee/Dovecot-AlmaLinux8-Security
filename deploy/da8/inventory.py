@@ -363,7 +363,8 @@ def _link_to_artifact(path, known, root):
 # (file-dotlock, ioloop, lib-signals, failures, strfuncs, strnum,
 # write-full, fd-util); lib_init zet alleen ook een willekeurige hash-seed.
 # Zie docs/productie-gereedheid.md, §7 (maildirlock). Elke afwijking (andere
-# functie, andere bibliotheek, symlink, schrijfbaar voor anderen) blijft FAIL.
+# functie, andere bibliotheek, symlink, schrijfbaar voor anderen, een
+# zoekpad buiten /usr/lib64/dovecot) blijft FAIL.
 DA_HELPERS = {
     "usr/libexec/dovecot/maildirlock": {
         "needed": ("libdovecot-storage.so.0", "libdovecot.so.0", "libm.so.6", "libdl.so.2", "libc.so.6"),
@@ -398,8 +399,13 @@ def da_helper_check(rel, root="/"):
         return False, "ELF niet te lezen (%s)" % e
     if info["type"] not in (2, 3) or not info["interp"]:
         return False, "geen uitvoerbaar programma"
-    if info["rpath"]:
-        return False, "eigen bibliotheekzoekpad (RPATH/RUNPATH)"
+    # Een zoekpad mag alleen naar de map van de Dovecot-bibliotheken wijzen
+    # (daar staan na de installatie die van het artifact); elk ander pad kan
+    # andere bibliotheken laden.
+    paths = [d for r in info["rpath"] for d in r.split(":") if d]
+    bad_paths = [d for d in paths if os.path.normpath(d) not in LIB_DIRS]
+    if bad_paths:
+        return False, "bibliotheekzoekpad (RPATH/RUNPATH) buiten de Dovecot-map: %s" % ", ".join(bad_paths[:3])
     extra = sorted(set(info["needed"]) - set(prof["needed"]))
     if extra or "libdovecot.so.0" not in info["needed"]:
         return False, "andere bibliotheken: %s" % ", ".join(extra or ["libdovecot.so.0 ontbreekt"])

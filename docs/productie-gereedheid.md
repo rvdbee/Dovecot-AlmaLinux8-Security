@@ -404,7 +404,7 @@ met een CustomBuild-geschiedenis te verwachten zijn:
   `doveadm exec maildirlock <map> <seconden>`. Het wordt niet verwijderd. Het
   telt alleen niet als vreemde code als het exact dit profiel heeft
   (`deploy/da8/inventory.py`, `DA_HELPERS`): een gewoon bestand van root,
-  niet schrijfbaar voor anderen, zonder eigen bibliotheekzoekpad, met alleen
+  niet schrijfbaar voor anderen, met als enig bibliotheekzoekpad (RPATH) `/usr/lib64/dovecot` (zoals CustomBuild het bouwt), met alleen
   `libdovecot-storage.so.0`, `libdovecot.so.0`, `libm`, `libdl` en `libc`,
   en uit Dovecot uitsluitend deze 19 functies: `dec2str`,
   `file_dotlock_create`, `file_dotlock_delete`, `i_close_fd_path`, `i_error`,

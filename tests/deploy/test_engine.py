@@ -1992,9 +1992,16 @@ class DaHelperTests(unittest.TestCase):
             # Een extra bibliotheek.
             self.build(d, self.FUNCS, libs=("dovecot-storage", "dovecot", "m", "dl", "extra"))
             self.assertFalse(inv.da_helper_check(rel, d)[0])
-            # Een eigen zoekpad.
+            # Een zoekpad buiten de Dovecot-map.
             self.build(d, self.FUNCS, extra=["-Wl,-rpath," + self.lib])
             self.assertFalse(inv.da_helper_check(rel, d)[0])
+            self.build(d, self.FUNCS, extra=["-Wl,-rpath,/usr/lib64/dovecot:/opt/elders"])
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            # Een zoekpad naar de Dovecot-map zelf mag (RPATH en RUNPATH).
+            for flag in ("-Wl,--disable-new-dtags", "-Wl,--enable-new-dtags"):
+                self.build(d, self.FUNCS, extra=["-Wl,-rpath,/usr/lib64/dovecot", flag])
+                ok, why = inv.da_helper_check(rel, d)
+                self.assertTrue(ok, why)
             # Schrijfbaar voor de groep.
             self.build(d, self.FUNCS)
             os.chmod(os.path.join(d, rel), 0o775)

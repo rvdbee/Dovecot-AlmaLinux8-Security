@@ -48,11 +48,13 @@ echo "::endgroup::"
 echo "::group::VM: maildirlock uit de DirectAdmin-bron, gebouwd tegen de referentiebuild"
 # Zoals CustomBuild op de server: custombuild/configure/maildirlock/maildirlock.c
 # (gecontroleerd tegen directadmin/SHA256SUMS) tegen de geïnstalleerde
-# 2.4.1-4-headers en -bibliotheken. Het programma wordt pas in het scenario
+# 2.4.1-4-headers en -bibliotheken, met RPATH /usr/lib64/dovecot zoals op de
+# productieserver (geen linkerconfiguratie voor Dovecot). Het programma wordt pas in het scenario
 # da-maildirlock op zijn plaats gezet; het binaire bestand verlaat de VM niet.
 gcc -std=gnu11 -O2 -g -fPIE -pie -fstack-protector-strong -I/usr/include/dovecot \
   -o "$IN/maildirlock-da" "$IN/da/configure/maildirlock/maildirlock.c" \
-  -L/usr/lib64/dovecot -ldovecot-storage -ldovecot -lm -ldl
+  -L/usr/lib64/dovecot -Wl,-rpath,/usr/lib64/dovecot -Wl,--disable-new-dtags \
+  -ldovecot-storage -ldovecot -lm -ldl
 ldd "$IN/maildirlock-da" | grep -E 'dovecot' || true
 echo "::endgroup::"
 
