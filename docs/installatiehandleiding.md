@@ -38,8 +38,7 @@ andere SHA-256, en dan begint deze handleiding opnieuw bij stap 1.
   gepatchte build draait; het herstel in deel C gebruikt ze.
 - Deze handleiding gaat voor op `deploy/LEESMIJ.md` in het artifact. Dat
   bestand beschrijft dezelfde scripts, maar met variabelen en opdrachten over
-  meerdere regels. Ook mist daar bij `gh run download` de optie `-D`, zodat de
-  map waar je daarna naartoe gaat niet bestaat.
+  meerdere regels.
 
 ## Overzicht
 
@@ -261,28 +260,25 @@ verklaring voor elke WARNING. Meldingen die je op DA01 kunt verwachten:
 | WARNING *Instellingen buiten de geteste DirectAdmin-configuratie* | DA01 gebruikt instellingen die niet in CI zijn getest | Beoordeel elke naam. De dry-run laat zien of de nieuwe build ze accepteert |
 | WARNING *Systeembibliotheken* | `glibc-gconv-extra` ontbreekt | Acceptabel: de huidige build heeft dezelfde beperking |
 | WARNING *Dovecot-processen* | `doveadm` of `dsync` draait buiten de service, bijvoorbeeld uit cron | Kies een venster waarin die taken niet draaien. De installatie wacht kort en weigert anders |
+| WARNING *Runtime-bibliotheken van het artifact*: `libzstd.so.1 -> /usr/local/lib/...` | Er staat een zelf gebouwde zstd die vóór de RPM-versie gaat | Controleer de versie (`ls -l /usr/local/lib/libzstd*`). Een nieuwere 1.x-versie is getest in de VM (scenario `zstd-usr-local`); zie ook [resterende-risicos.md](resterende-risicos.md) |
 | Andere WARNING's: bibliotheken niet uit een RPM-pakket, een afwijkende systemd-unit, een ander mailboxformaat dan Maildir, Exim zonder LMTP naar Dovecot, waarschuwingen van `doveconf -n` | DA01 wijkt af van de geteste situatie | Eerst uitzoeken; onverklaard is NO-GO |
 | FAIL *Volledige-tekstzoeken* | FTS in gebruik | NO-GO (stap 3) |
-| FAIL *Programma's, bibliotheken en modules op de server die niet in het artifact zitten* | Gecompileerde Dovecot-code van buiten het artifact | NO-GO, met één bekende uitzondering hieronder |
+| WARNING *DirectAdmin-hulpprogramma buiten het artifact (maildirlock)* | CustomBuild heeft maildirlock gebouwd | Verwacht op een CustomBuild-server. Blijft staan en is getest op de gepatchte bibliotheken (zie hieronder) |
+| FAIL *Programma's, bibliotheken en modules op de server die niet in het artifact zitten* | Gecompileerde Dovecot-code van buiten het artifact | NO-GO |
 | Elke andere FAIL | | NO-GO; de melding zegt wat er mis is |
 
-**Bekende uitzondering: `/usr/bin/dsync`.** Dovecot 2.3 installeerde
-`/usr/bin/dsync` als koppeling naar `doveadm`; Dovecot 2.4 doet dat niet
-meer. Als DA01 ooit van 2.3 naar 2.4 is gegaan, kan die koppeling er nog
-staan. De preflight meldt haar dan als los programma (FAIL), terwijl ze na de
-installatie gewoon naar de nieuwe `doveadm` wijst. Controleer:
+**Twee gevallen die de preflight zelf toetst.** Ze geven geen FAIL meer, maar
+een toelichting:
 
-```sh
-ls -l /usr/bin/dsync
-```
+- `/usr/bin/dsync -> doveadm`: een koppeling die Dovecot 2.3 achterliet. Ze
+  wijst na de installatie naar de nieuwe `doveadm`. Een losstaand programma
+  `dsync` blijft FAIL.
+- `/usr/libexec/dovecot/maildirlock`: gebouwd door CustomBuild en gebruikt
+  door `dovecot_compress.sh` van DirectAdmin. WARNING *DirectAdmin-hulpprogramma
+  buiten het artifact* als het exact het gecontroleerde profiel heeft; elke
+  afwijking blijft FAIL. Niet verwijderen.
 
-Toont dit `/usr/bin/dsync -> doveadm` en is dat het enige bestand in de
-FAIL-melding, dan is dit het bekende geval. Installeer dan niet met dit
-artifact en verwijder de koppeling niet op eigen houtje. Een kleine correctie
-van de preflight ligt klaar; die gaat via een pull request en een nieuwe run
-van *Build en test*. Dat geeft een nieuw artifact met een nieuwe SHA-256,
-waarmee je opnieuw begint bij stap 1. Achtergrond:
-[productie-gereedheid.md §7](productie-gereedheid.md#losse-programmas).
+Achtergrond: [productie-gereedheid.md §7](productie-gereedheid.md#losse-programmas).
 
 Bij GO beslist de eigenaar over deel B, aan de hand van alle punten in
 [productie-gereedheid.md §13](productie-gereedheid.md#13-go--no-go-criteria).

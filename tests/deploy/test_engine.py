@@ -521,6 +521,7 @@ from da8 import common  # noqa: E402
 from da8 import health  # noqa: E402
 from da8 import install as dinst  # noqa: E402
 from da8 import inventory as inv  # noqa: E402
+from da8 import elfinfo  # noqa: E402
 
 OLD_VERSION = "2.4.1-4 (7d8c0e5759)"
 NEW_VERSION = "2.4.1-4 (7d8c0e5759+da8-security.1)"
@@ -1888,6 +1889,151 @@ passdb passwd-file {
             elf, other = inv.foreign_code(["usr/lib64/dovecot/lib10_quota_plugin.so"], root=d)
             self.assertEqual(elf, ["usr/bin/doveadm", "usr/lib64/dovecot/auth/libauthdb_oud.so"])
             self.assertEqual(other, ["usr/libexec/dovecot/eigen-script.sh"])
+        finally:
+            shutil.rmtree(d)
+
+    def test_foreign_code_symlinks(self):
+        """Een symlink naar een bestand van het artifact is geen vreemde code
+        (zoals /usr/bin/dsync -> doveadm, achtergebleven van Dovecot 2.3).
+        Een symlink naar iets anders telt als zijn doel."""
+        d = tempfile.mkdtemp()
+        try:
+            for rel, data in (("usr/bin/doveadm", b"\x7fELF doveadm"),
+                              ("usr/lib64/dovecot/libdovecot.so.0.0.0", b"\x7fELF lib"),
+                              ("usr/lib64/dovecot/auth/libauthdb_oud.so", b"\x7fELF oud"),
+                              ("buiten/programma", b"\x7fELF buiten")):
+                p = os.path.join(d, rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(data)
+            for rel, target in (("usr/bin/dsync", "doveadm"),                         # naar het artifact
+                                ("usr/lib64/dovecot/libdovecot.so.0", "libdovecot.so.0.0.0"),   # zit in het artifact
+                                ("usr/lib64/dovecot/libketen.so", "libdovecot.so.0"),  # via een koppeling van het artifact
+                                ("usr/lib64/dovecot/auth/libauthdb_link.so", "libauthdb_oud.so"),  # naar vreemde code
+                                ("usr/libexec/dovecot/buiten", "../../../buiten/programma"),   # naar code elders
+                                ("usr/libexec/dovecot/dood", "bestaat-niet")):         # wijst nergens heen
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                os.symlink(target, os.path.join(d, rel))
+            known = ["usr/bin/doveadm", "usr/lib64/dovecot/libdovecot.so.0.0.0", "usr/lib64/dovecot/libdovecot.so.0"]
+            elf, other = inv.foreign_code(known, root=d)
+            self.assertEqual(elf, ["usr/lib64/dovecot/auth/libauthdb_link.so", "usr/lib64/dovecot/auth/libauthdb_oud.so",
+                                   "usr/libexec/dovecot/buiten"])
+            self.assertEqual(other, ["usr/bin/dsync", "usr/lib64/dovecot/libketen.so", "usr/libexec/dovecot/dood"])
+            # Zonder doveadm in het artifact is dezelfde koppeling wel vreemde code.
+            elf, other = inv.foreign_code(known[1:], root=d)
+            self.assertIn("usr/bin/dsync", elf)
+        finally:
+            shutil.rmtree(d)
+
+
+class DaHelperTests(unittest.TestCase):
+    """Het DirectAdmin-hulpprogramma maildirlock telt alleen niet als vreemde
+    code als het exact het gecontroleerde profiel heeft. Echte ELF-bestanden,
+    hier gebouwd met gcc tegen nagemaakte Dovecot-bibliotheken."""
+
+    FUNCS = sorted(inv.DA_HELPERS["usr/libexec/dovecot/maildirlock"]["dovecot"])
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.lib = os.path.join(cls.tmp, "lib")
+        os.makedirs(cls.lib)
+        for so, funcs in (("libdovecot.so.0", cls.FUNCS + ["mail_storage_create"]),
+                          ("libdovecot-storage.so.0", ["maildir_dummy"]),
+                          ("libextra.so.0", ["extra_func"])):
+            src = os.path.join(cls.tmp, so + ".c")
+            with open(src, "w") as f:
+                f.write("".join("void %s(void) {}\n" % n for n in funcs))
+            subprocess.check_call(["gcc", "-shared", "-fPIC", "-Wl,-soname," + so, "-o",
+                                   os.path.join(cls.lib, so), src])
+            os.symlink(so, os.path.join(cls.lib, so[:-2]))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def build(self, root, funcs, libs=("dovecot-storage", "dovecot", "m", "dl"), extra=()):
+        rel = "usr/libexec/dovecot/maildirlock"
+        out = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        src = os.path.join(self.tmp, "prog.c")
+        with open(src, "w") as f:
+            f.write("#include <stdio.h>\n#include <math.h>\n#include <dlfcn.h>\n")
+            f.write("".join("void %s(void);\n" % n for n in funcs))
+            f.write("int main(int c, char **v) { if (c > 5) {")
+            f.write("".join("%s();" % n for n in funcs))
+            f.write("} printf(\"%f %p\", sqrt((double)c), dlsym(0, v[0])); return 0; }\n")
+        cmd = ["gcc", "-O2", "-fPIE", "-pie", "-Wl,--no-as-needed", "-o", out, src, "-L" + self.lib]
+        cmd += ["-l" + l for l in libs] + list(extra)
+        subprocess.check_call(cmd)
+        os.chmod(out, 0o755)
+        return rel
+
+    def test_profile(self):
+        d = tempfile.mkdtemp()
+        try:
+            rel = self.build(d, self.FUNCS)
+            ok, why = inv.da_helper_check(rel, d)
+            self.assertTrue(ok, why)
+            info = elfinfo.read(os.path.join(d, rel))
+            self.assertIn("libdovecot.so.0", info["needed"])
+            self.assertTrue(any(n == "__libc_start_main" and l == "libc.so.6" for n, w, l in info["imports"]))
+            self.assertEqual(inv.foreign_code([], root=d), ([], []))
+            self.assertEqual(inv.da_helpers_present([], root=d), [(rel, True, why)])
+            # Minder functies mag ook.
+            self.build(d, self.FUNCS[:3])
+            self.assertTrue(inv.da_helper_check(rel, d)[0])
+            # Een functie buiten het profiel: vreemde code.
+            self.build(d, self.FUNCS + ["mail_storage_create"])
+            ok, why = inv.da_helper_check(rel, d)
+            self.assertFalse(ok)
+            self.assertIn("mail_storage_create", why)
+            self.assertEqual(inv.foreign_code([], root=d)[0], [rel])
+            # Een extra bibliotheek.
+            self.build(d, self.FUNCS, libs=("dovecot-storage", "dovecot", "m", "dl", "extra"))
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            # Een eigen zoekpad.
+            self.build(d, self.FUNCS, extra=["-Wl,-rpath," + self.lib])
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            # Schrijfbaar voor de groep.
+            self.build(d, self.FUNCS)
+            os.chmod(os.path.join(d, rel), 0o775)
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            # Een symlink naar een programma dat wel aan het profiel voldoet.
+            self.build(d, self.FUNCS)
+            os.rename(os.path.join(d, rel), os.path.join(d, rel + ".echt"))
+            os.symlink("maildirlock.echt", os.path.join(d, rel))
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            self.assertIn(rel, inv.foreign_code([], root=d)[0])
+            # Geen ELF.
+            os.unlink(os.path.join(d, rel))
+            with open(os.path.join(d, rel), "wb") as f:
+                f.write(b"\x7fELF kapot")
+            self.assertFalse(inv.da_helper_check(rel, d)[0])
+            self.assertIn(rel, inv.foreign_code([], root=d)[0])
+        finally:
+            shutil.rmtree(d)
+
+    def test_same_profile_elsewhere_is_foreign(self):
+        """Hetzelfde programma onder een andere naam of in een modulemap blijft vreemde code."""
+        d = tempfile.mkdtemp()
+        try:
+            rel = self.build(d, self.FUNCS)
+            os.rename(os.path.join(d, rel), os.path.join(d, "usr/libexec/dovecot/maildirlock2"))
+            self.assertEqual(inv.foreign_code([], root=d)[0], ["usr/libexec/dovecot/maildirlock2"])
+        finally:
+            shutil.rmtree(d)
+
+    def test_standalone_dsync_stays_foreign(self):
+        """Een los programma /usr/bin/dsync (geen koppeling) blijft vreemde code."""
+        d = tempfile.mkdtemp()
+        try:
+            rel = self.build(d, self.FUNCS)
+            os.makedirs(os.path.join(d, "usr/bin"))
+            os.rename(os.path.join(d, rel), os.path.join(d, "usr/bin/dsync"))
+            with open(os.path.join(d, "usr/bin/doveadm"), "wb") as f:
+                f.write(b"\x7fELF doveadm")
+            self.assertEqual(inv.foreign_code(["usr/bin/doveadm"], root=d)[0], ["usr/bin/dsync"])
         finally:
             shutil.rmtree(d)
 

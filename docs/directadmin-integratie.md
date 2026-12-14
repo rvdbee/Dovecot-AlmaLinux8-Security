@@ -32,16 +32,19 @@ DA01 is de enige en die blijft ongemoeid.
 Welke DirectAdmin-patches bij 2.4.1-4 horen:
 
 - `dovecot-log-pid.patch` (syslog met PID): generiek, past op 2.4.1-4 → **toegepast**.
-- `dovecot-maildirlock.patch`: wijzigt `src/util/maildirlock.c`. Dat bestand
-  bestaat in Dovecot 2.3 (het levert daar het hulpprogramma
-  `/usr/libexec/dovecot/maildirlock`) en niet meer in Dovecot 2.4. De patch is
-  dus niet van toepassing op deze build; het artifact en de referentiebuild
-  bevatten geen `maildirlock` (in de VM gecontroleerd). Of en hoe CustomBuild
-  dit programma bij Dovecot 2.4 nog bouwt, is niet openbaar gedocumenteerd.
-  Staat er op DA01 een `maildirlock`, of een ander programma of een andere
-  module die tegen de Dovecot-bibliotheken is gebouwd en niet uit het artifact
-  komt, dan meldt de preflight dat als FAIL en is de uitkomst NO-GO
-  (`docs/productie-gereedheid.md` §7).
+- `dovecot-maildirlock.patch`: wijzigt `src/util/maildirlock.c` uit Dovecot
+  2.3. Dovecot heeft maildirlock in 2.4.0 geschrapt; de patch is dus niet van
+  toepassing op deze build, en het artifact en de referentiebuild bevatten
+  geen `maildirlock`. **CustomBuild bouwt het programma voor Dovecot 2.4 wel
+  zelf**, uit een eigen bron in het pakket
+  (`custombuild/configure/maildirlock/maildirlock.c`, de 2.3-code met
+  `lib_signals_set_expected` en `use_io_notify`), tegen de geïnstalleerde
+  Dovecot. `scripts/dovecot_compress.sh` van DirectAdmin gebruikt het om een
+  maildir te vergrendelen tijdens het (de)comprimeren. Op een server die
+  CustomBuild heeft gebouwd, kan het dus aanwezig zijn. De preflight
+  toetst het tegen een vast profiel en geeft dan een WARNING in plaats van
+  FAIL; elke afwijking blijft FAIL (`docs/productie-gereedheid.md` §7). De
+  VM-test bouwt het uit hetzelfde bestand (`directadmin/SHA256SUMS`).
 - `dovecot-2.4.2-min-lua-version.patch`: patcht de gegenereerde `configure` van
   2.4.2+ (Lua ≥ 5.3). Niet van toepassing op 2.4.1-4, en Lua staat uit.
 

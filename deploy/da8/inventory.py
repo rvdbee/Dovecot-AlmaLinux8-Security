@@ -6,7 +6,10 @@ systemctl show, ss, getenforce, ldconfig -p)."""
 import glob
 import os
 import re
+import stat
+import struct
 
+from . import elfinfo
 from .common import DOVECOT, DOVECONF, read_text, run, sha256_file, which
 
 # Dovecot-bibliotheken en -modules: /usr/lib64/dovecot op AlmaLinux 8 (de
@@ -336,19 +339,117 @@ def is_elf(path):
         return True
 
 
+def _link_to_artifact(path, known, root):
+    """Is dit een symlink die uitkomt bij een bestand dat het artifact zelf
+    levert? Zo'n koppeling bevat geen eigen code: na de installatie wijst ze
+    naar het bestand uit het artifact. Voorbeeld: /usr/bin/dsync -> doveadm,
+    achtergebleven van Dovecot 2.3 (Dovecot 2.4 levert die koppeling niet)."""
+    if not os.path.islink(path):
+        return False
+    try:
+        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
+    except (OSError, ValueError):
+        return False
+    return rel in known
+
+
+# Eén afzonderlijk hulpprogramma van DirectAdmin: CustomBuild bouwt
+# maildirlock zelf tegen de Dovecot-bibliotheken, en DirectAdmins
+# scripts/dovecot_compress.sh roept het aan via `doveadm exec maildirlock`.
+# Het telt alleen NIET als vreemde code als het precies dit profiel heeft:
+# alleen deze bibliotheken, geen eigen zoekpad, en uit Dovecot uitsluitend de
+# functies hieronder. Die functies en de structuur die het programma zelf
+# meegeeft (struct dotlock_settings) zijn door geen enkele patch gewijzigd
+# (file-dotlock, ioloop, lib-signals, failures, strfuncs, strnum,
+# write-full, fd-util); lib_init zet alleen ook een willekeurige hash-seed.
+# Zie docs/productie-gereedheid.md, §7 (maildirlock). Elke afwijking (andere
+# functie, andere bibliotheek, symlink, schrijfbaar voor anderen) blijft FAIL.
+DA_HELPERS = {
+    "usr/libexec/dovecot/maildirlock": {
+        "needed": ("libdovecot-storage.so.0", "libdovecot.so.0", "libm.so.6", "libdl.so.2", "libc.so.6"),
+        "dovecot": ("dec2str", "file_dotlock_create", "file_dotlock_delete", "i_close_fd_path", "i_error",
+                    "i_fatal", "io_loop_create", "io_loop_destroy", "io_loop_run", "io_loop_stop", "lib_deinit",
+                    "lib_init", "lib_signals_deinit", "lib_signals_init", "lib_signals_set_expected",
+                    "lib_signals_set_handler", "str_to_uint", "t_strconcat", "write_full"),
+    },
+}
+_WEAK_OK = ("__gmon_start__", "_ITM_deregisterTMCloneTable", "_ITM_registerTMCloneTable")
+_SYSTEM_LIBS = ("libc.so.6", "libm.so.6", "libdl.so.2", "ld-linux-x86-64.so.2")
+
+
+def da_helper_check(rel, root="/"):
+    """Toets een bekend DirectAdmin-hulpprogramma aan zijn profiel.
+    Geeft (in orde, toelichting)."""
+    prof = DA_HELPERS.get(rel)
+    if prof is None:
+        return False, "geen bekend hulpprogramma"
+    path = os.path.join(root, rel)
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return False, "niet leesbaar (%s)" % e
+    if not stat.S_ISREG(st.st_mode):
+        return False, "geen gewoon bestand (bijv. een symlink)"
+    if st.st_uid != 0 or st.st_mode & 0o022:
+        return False, "niet van root of schrijfbaar voor anderen"
+    try:
+        info = elfinfo.read(path)
+    except (OSError, IOError, elfinfo.ElfError, struct.error) as e:
+        return False, "ELF niet te lezen (%s)" % e
+    if info["type"] not in (2, 3) or not info["interp"]:
+        return False, "geen uitvoerbaar programma"
+    if info["rpath"]:
+        return False, "eigen bibliotheekzoekpad (RPATH/RUNPATH)"
+    extra = sorted(set(info["needed"]) - set(prof["needed"]))
+    if extra or "libdovecot.so.0" not in info["needed"]:
+        return False, "andere bibliotheken: %s" % ", ".join(extra or ["libdovecot.so.0 ontbreekt"])
+    bad = []
+    for name, weak, lib in info["imports"]:
+        if lib is not None:
+            if lib not in _SYSTEM_LIBS:
+                bad.append("%s (%s)" % (name, lib))
+        elif weak:
+            if name not in _WEAK_OK:
+                bad.append(name)
+        elif name not in prof["dovecot"]:
+            bad.append(name)
+    if bad:
+        return False, "gebruikt functies buiten het gecontroleerde profiel: %s" % ", ".join(sorted(bad)[:10])
+    used = sorted(n for n, w, l in info["imports"] if l is None and not w)
+    return True, "%d Dovecot-functies, alle binnen het gecontroleerde profiel; bibliotheken: %s" % (
+        len(used), ", ".join(info["needed"]))
+
+
 def foreign_code(artifact_files, root="/"):
     """Gecompileerde Dovecot-code op de server die NIET uit het artifact
     komt: (gecompileerd, overig). Beide builds dragen dezelfde ABI-versie,
     terwijl de indeling van interne structuren verschilt; Dovecot laadt een
     module van de andere build dus zonder enige melding. Onze tijdelijke
-    bestanden tellen niet mee."""
+    bestanden tellen niet mee. Een symlink naar een bestand van het artifact
+    is geen vreemde code en valt onder 'overig'; een symlink naar iets
+    anders telt als zijn doel."""
     known = set(artifact_files)
     elf, other = [], []
     for rel in code_files(root):
         if rel in known or _TMP_NAME.match(os.path.basename(rel)):
             continue
-        (elf if is_elf(os.path.join(root, rel)) else other).append(rel)
+        path = os.path.join(root, rel)
+        if rel in DA_HELPERS and da_helper_check(rel, root)[0]:
+            continue
+        (elf if is_elf(path) and not _link_to_artifact(path, known, root) else other).append(rel)
     return elf, other
+
+
+def da_helpers_present(artifact_files, root="/"):
+    """Bekende DirectAdmin-hulpprogramma's die op de server staan en niet uit
+    het artifact komen, met de uitkomst van hun toets: [(rel, ok, toelichting)]."""
+    known = set(artifact_files)
+    res = []
+    for rel in sorted(DA_HELPERS):
+        if rel not in known and os.path.lexists(os.path.join(root, rel)):
+            ok, why = da_helper_check(rel, root)
+            res.append((rel, ok, why))
+    return res
 
 
 def listening():

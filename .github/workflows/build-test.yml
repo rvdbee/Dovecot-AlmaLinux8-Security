@@ -175,7 +175,7 @@ jobs:
         timeout-minutes: 15
         run: |
           . scripts/lib/annotate.sh; . scripts/lib/dnf.sh
-          dnf_check_gpg && dnf_install acl tar gzip util-linux iproute
+          dnf_check_gpg && dnf_install acl tar gzip util-linux iproute gcc
       - name: Kern van preflight, installatie en rollback
         run: /usr/libexec/platform-python -I -B tests/deploy/test_engine.py deploy
       # De testprogramma's voor de VM en de containers draaien pas veel later

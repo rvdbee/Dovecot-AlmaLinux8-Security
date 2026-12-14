@@ -340,7 +340,7 @@ systemctl is-active dovecot
 | 2 | exact `2.4.1-4 (0a86619f)` | `+da8-security`: Pigeonhole is niet herbouwd. Stop Dovecot en bouw Pigeonhole alsnog (3b) |
 | 3 | geen uitvoer | Elk genoemd bestand is niet opnieuw geschreven en hoort dus nog bij de gepatchte build. Laat Dovecot zo niet draaien: de originele Dovecot mag geen module van de gepatchte build laden |
 | 4 | `4` | Minder: een compressiebibliotheek ontbreekt in de herbouw; gecomprimeerde mail (zstd) is dan mogelijk onleesbaar |
-| 5 | `configuratie ongewijzigd` | De configuratie is aangepast (bij 3a door CustomBuild). Beoordeel de verschillen; terugzetten kan met `cp -a /root/da8-herstel/etc-dovecot.voor/. /etc/dovecot/` en een herstart |
+| 5 | `configuratie ongewijzigd` | De configuratie is aangepast (bij 3a door CustomBuild). Beoordeel de verschillen; terugzetten kan met `cp -a /root/da8-herstel/etc-dovecot.voor/. /etc/dovecot/` en een herstart. Let vooral op `mail_compress` in `/etc/dovecot/conf/*mail_plugins.conf`: stond de plugin aan terwijl `options.conf` `mail_compress=no` zegt, dan kan CustomBuild hem weghalen. Verdwijnt hij, dan zijn eerder gecomprimeerde berichten onleesbaar; zet dan de configuratie terug |
 | 6 | `rechten ongewijzigd` | Rechten of eigenaar zijn gewijzigd. Een rechtstreekse `make install`, zoals bij 3a, zet de map `/etc/dovecot` zelf op 755. Stond die strakker, zet dat dan terug met de opdracht hieronder |
 | 7 | `configuratie leesbaar` | Lees de foutmelding van `doveconf -n` |
 | 8 | `active` | `journalctl -u dovecot -n 100` |

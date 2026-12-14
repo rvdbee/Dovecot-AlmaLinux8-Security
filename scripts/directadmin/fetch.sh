@@ -15,7 +15,7 @@
 # wordt als waarschuwing gemeld.
 #
 # Uitvoer (<uitvoermap>, indeling zoals custombuild/ in het pakket):
-#   configure/{dovecot,exim,roundcube,systemd,logrotate}/...
+#   configure/{dovecot,exim,roundcube,maildirlock,systemd,logrotate}/...
 #   patches/dovecot-*.patch, patches/exim*.patch
 #   versions.txt
 #   .verified   (commit en pakket-SHA-256; volgende aanroepen controleren alleen)
@@ -67,7 +67,7 @@ CB="$(find "$T/x" -type d -name custombuild -print -quit)"
 
 # Alleen wat de tests en de build gebruiken.
 ( cd "$CB"
-  for d in configure/dovecot configure/exim configure/roundcube; do
+  for d in configure/dovecot configure/exim configure/roundcube configure/maildirlock; do
     [ -d "$d" ] && find "$d" -type f -print0
   done
   for f in configure/systemd/dovecot.service configure/systemd/exim.service \

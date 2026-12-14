@@ -36,6 +36,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 ART = os.path.abspath(sys.argv[1])
@@ -91,6 +92,11 @@ LIBDIR = "/" + META.get("libdir", "usr/lib64/dovecot")
 sys.path.insert(0, DEPLOY)
 from da8 import files as fl  # noqa: E402
 from da8 import install as dinst  # noqa: E402
+
+
+def sha256_of(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def script(name, *args, env=None, timeout=1800):
@@ -1568,8 +1574,164 @@ run_scenario("installatie", "Installatie met back-up, validatie, korte onderbrek
 run_scenario("installatie-herhaald", "Tweede keer installeren", sc_install_again, start="geïnstalleerd")
 run_scenario("bewaking", "Bewaking: nieuwe officiële versie en gewijzigde bestanden", sc_monitor, kind="gesimuleerd",
              start="geïnstalleerd")
+ZSTD_LOCAL_URL = "https://github.com/facebook/zstd/releases/download/v1.5.1/zstd-1.5.1.tar.gz"
+ZSTD_LOCAL_SHA256 = "e28b2f2ed5710ea0d3a1ecac3f6a947a016b972b9dd30242369010e5f53d7002"
+
+
+def sc_zstd_local(sc):
+    """Zoals op sommige servers: een zelf gebouwde libzstd 1.5.1 in /usr/local/lib gaat
+    via de linker vóór de RPM-versie 1.4.4. De gepatchte build moet daarmee
+    mail comprimeren en weer lezen."""
+    w = tempfile.mkdtemp(prefix="vmtest-zstd-")
+    conf = "/etc/ld.so.conf.d/vmtest-usr-local.conf"
+    placed = []
+    try:
+        tgz = os.path.join(w, "zstd.tar.gz")
+        sh(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--retry", "4",
+            "-o", tgz, ZSTD_LOCAL_URL], check=True, timeout=300)
+        sc.check(sha256_of(tgz) == ZSTD_LOCAL_SHA256, "zstd 1.5.1: SHA-256 van de officiële release klopt")
+        sh(["tar", "-xzf", tgz, "-C", w], check=True)
+        src = os.path.join(w, "zstd-1.5.1", "lib")
+        sh("make -C %s -j4 libzstd > %s/make.log 2>&1" % (src, w), check=True, timeout=900)
+        sc.check(os.path.isfile(os.path.join(src, "libzstd.so.1.5.1")), "libzstd.so.1.5.1 gebouwd")
+        sh(["install", "-m", "755", os.path.join(src, "libzstd.so.1.5.1"), "/usr/local/lib/libzstd.so.1.5.1"],
+           check=True)
+        placed.append("/usr/local/lib/libzstd.so.1.5.1")
+        os.symlink("libzstd.so.1.5.1", "/usr/local/lib/libzstd.so.1")
+        placed.append("/usr/local/lib/libzstd.so.1")
+        with open(conf, "w") as f:
+            f.write("/usr/local/lib\n")
+        sh(["ldconfig"], check=True)
+        rc, ldd = sh(["ldd", os.path.join(LIBDIR, "lib20_mail_compress_plugin.so")])
+        sc.check("/usr/local/lib/libzstd.so.1" in ldd, "de compressie-plugin laadt nu /usr/local/lib/libzstd.so.1")
+        rc, out, st = preflight_status()
+        sc.check(st.get("runtime") == "WARNING", "preflight meldt de bibliotheek buiten RPM (runtime %s)" % st.get("runtime"))
+        sh(["systemctl", "restart", "dovecot"], check=True)
+        time.sleep(3)
+        passed, failed, _ = functional("zstd-1.5.1", True)
+        sc.check(not failed and "Maildir-opslag en mailcompressie (zstd)" in passed,
+                 "volledige functionele suite met zstd 1.5.1: %d geslaagd, mislukt: %s" % (len(passed), failed))
+        rc, out = sh("for p in $(pgrep -f '^dovecot/(imap|lmtp)'); do grep -l libzstd.so.1.5.1 /proc/$p/maps; done | wc -l")
+        sc.check(out.strip() not in ("", "0"), "draaiende mailprocessen gebruiken libzstd 1.5.1")
+        return out
+    finally:
+        for p in placed:
+            if os.path.lexists(p):
+                os.unlink(p)
+        if os.path.exists(conf):
+            os.unlink(conf)
+        sh(["ldconfig"])
+        sh(["systemctl", "restart", "dovecot"])
+        shutil.rmtree(w, ignore_errors=True)
+
+
+run_scenario("zstd-usr-local", "Zelf gebouwde libzstd 1.5.1 in /usr/local/lib (nieuwer dan de RPM-versie)", sc_zstd_local,
+             start="geïnstalleerd")
 run_scenario("rollback", "Rollback naar de referentiebuild", sc_rollback, start="geïnstalleerd")
 run_scenario("rollback-herhaald", "Tweede keer terugzetten", sc_rollback_again, start=None)
+
+# ---------------------------------------------------------------------------
+# 4a. Het DirectAdmin-hulpprogramma maildirlock blijft werken
+# provision.sh bouwt het uit de bron van het DirectAdmin-pakket
+# (custombuild/configure/maildirlock/maildirlock.c) tegen de referentiebuild,
+# zoals CustomBuild dat op de server doet. Hier: het blijft na installatie en
+# rollback bit voor bit staan en werkt op de gepatchte bibliotheken.
+DA_MAILDIRLOCK_BUILT = "/opt/da8/in/maildirlock-da"
+
+
+def lock_cmd(md, secs):
+    """Zoals dovecot_compress.sh: alleen stdout opvangen (de pid). Het
+    achtergrondproces houdt stderr open; dat mag de aanroep niet ophouden."""
+    p = subprocess.run(["doveadm", "exec", "maildirlock", md, str(secs)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    return p.returncode, p.stdout.decode("utf-8", "replace")
+
+
+def maildirlock_works(sc, label):
+    """Vergrendelen, concurrerend vergrendelen, time-out en vrijgeven, met
+    een synthetische maildir, aangeroepen zoals scripts/dovecot_compress.sh
+    van DirectAdmin dat doet (doveadm exec maildirlock <map> <seconden>)."""
+    md = tempfile.mkdtemp(prefix="vmtest-maildir-")
+    try:
+        for d in ("cur", "new", "tmp"):
+            os.mkdir(os.path.join(md, d))
+        lock = os.path.join(md, "dovecot-uidlist.lock")
+        rc, out = lock_cmd(md, 10)
+        pid = out.strip()
+        ok = rc == 0 and pid.isdigit() and os.path.exists("/proc/" + pid)
+        sc.check(ok, "%s: vergrendeling gezet (rc %d, pid '%s')" % (label, rc, pid[:40]))
+        if not ok:
+            return
+        sc.check(os.path.exists(lock), "%s: lockbestand aanwezig" % label)
+        t0 = time.time()
+        rc2, out2 = lock_cmd(md, 2)
+        dt = time.time() - t0
+        sc.check(rc2 != 0 and not out2.strip() and 1.5 <= dt <= 15,
+                 "%s: tweede vergrendeling wacht en geeft op na de time-out (rc %d, %.1f s)" % (label, rc2, dt))
+        os.kill(int(pid), signal.SIGTERM)
+        for _ in range(50):
+            if not os.path.exists("/proc/" + pid) or open("/proc/%s/stat" % pid).read().split()[2] == "Z":
+                break
+            time.sleep(0.1)
+        sc.check(not os.path.exists("/proc/" + pid) or open("/proc/%s/stat" % pid).read().split()[2] == "Z",
+                 "%s: proces stopt na SIGTERM" % label)
+        sc.check(not os.path.exists(lock), "%s: lockbestand opgeruimd na vrijgave" % label)
+        rc3, out3 = lock_cmd(md, 10)
+        sc.check(rc3 == 0 and out3.strip().isdigit(), "%s: na vrijgave opnieuw te vergrendelen" % label)
+        if out3.strip().isdigit():
+            os.kill(int(out3.strip()), signal.SIGTERM)
+            time.sleep(1)
+        sc.check(not os.path.exists(lock), "%s: opnieuw vrijgegeven" % label)
+        rc4, out4 = sh("journalctl -u dovecot --since '-5 min' --no-pager | grep -ciE 'panic|fatal|signal 11'")
+        sc.check(out4.strip() in ("", "0"), "%s: geen panic of crash in het journaal" % label)
+    finally:
+        shutil.rmtree(md, ignore_errors=True)
+
+
+def sc_da_maildirlock(sc):
+    sc.check(os.path.isfile(DA_MAILDIRLOCK_BUILT), "maildirlock uit de DirectAdmin-bron gebouwd tegen de referentiebuild")
+    sh(["install", "-o", "root", "-g", "root", "-m", "755", DA_MAILDIRLOCK_BUILT, FOREIGN_PROG], check=True)
+    try:
+        ok, why = sh_profile()
+        sc.check(ok, "profiel van het DirectAdmin-programma klopt: %s" % why)
+        h0 = sha256_of(FOREIGN_PROG)
+        base = dovecot_manifest()
+        maildirlock_works(sc, "referentiebuild")
+        rc, out, st = preflight_status()
+        sc.check(st.get("modules") in ("PASS", "INFO") and st.get("da-hulpprogramma") == "WARNING",
+                 "preflight: geen FAIL op vreemde code, wel een toelichting (modules %s, hulpprogramma %s)"
+                 % (st.get("modules"), st.get("da-hulpprogramma")))
+        rc, out2 = script("install-da8-security.sh", "--artifact", ART, "--sha256", SHA, "--apply", "--yes",
+                          "--allow-warnings", *TEST_ACCOUNT)
+        sc.check(rc == 0 and version() == NEW_VERSION, "installatie geslaagd met maildirlock op de server (rc %d)" % rc)
+        sc.check(sha256_of(FOREIGN_PROG) == h0, "maildirlock niet aangeraakt door de installatie")
+        rc, ldd = sh(["ldd", "-r", FOREIGN_PROG])
+        sc.check(rc == 0 and "undefined symbol" not in ldd and "/usr/lib64/dovecot/libdovecot.so.0" in ldd,
+                 "alle symbolen gevonden in de gepatchte bibliotheken")
+        maildirlock_works(sc, "gepatchte build")
+        rc, out3 = installed_script("rollback-da8-security.sh", "--apply", "--yes", *TEST_ACCOUNT)
+        sc.check(rc == 0, "rollback geslaagd (rc %d)" % rc)
+        restored(sc, "rollback", base=base)
+        sc.check(sha256_of(FOREIGN_PROG) == h0, "maildirlock na de rollback ongewijzigd")
+        maildirlock_works(sc, "na rollback")
+    finally:
+        if os.path.lexists(FOREIGN_PROG):
+            os.unlink(FOREIGN_PROG)
+    return out + "\n" + out2 + "\n" + out3
+
+
+def sh_profile():
+    """De profieltoets uit de deploy-scripts van het artifact op het
+    geplaatste programma."""
+    rc, out = sh(["/usr/libexec/platform-python", "-I", "-c",
+                  "import sys; sys.path.insert(0, %r); from da8 import inventory as i; "
+                  "ok, why = i.da_helper_check('usr/libexec/dovecot/maildirlock'); print(why); sys.exit(0 if ok else 1)"
+                  % DEPLOY])
+    return rc == 0, out.strip()[:400]
+
+
+run_scenario("da-maildirlock", "DirectAdmin-hulpprogramma maildirlock: profiel, vergrendeling, installatie en "
+             "rollback", sc_da_maildirlock)
 
 # ---------------------------------------------------------------------------
 # 4b. De omschakeling loopt door als de terminal wegvalt; het terugzetten
