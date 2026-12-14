@@ -1664,7 +1664,10 @@ def maildirlock_works(sc, label):
             return
         sc.check(os.path.exists(lock), "%s: lockbestand aanwezig" % label)
         t0 = time.time()
-        rc2, out2 = lock_cmd(md, 2)
+        # file_dotlock_create rekent in hele seconden: een time-out van N s
+        # geeft op na ongeveer N-1 tot N+1 s (gemeten: 1,2 tot 1,4 s bij 2 s,
+        # in de referentie- en de gepatchte build gelijk).
+        rc2, out2 = lock_cmd(md, 3)
         dt = time.time() - t0
         sc.check(rc2 != 0 and not out2.strip() and 1.5 <= dt <= 15,
                  "%s: tweede vergrendeling wacht en geeft op na de time-out (rc %d, %.1f s)" % (label, rc2, dt))
