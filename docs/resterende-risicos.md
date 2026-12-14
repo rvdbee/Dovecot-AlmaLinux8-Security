@@ -57,8 +57,8 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   scripts, en integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB
   10.6 Community (DA01: 10.6 Enterprise, niet getest). Daarnaast een
   belasting- en stabiliteitstest en een ABI-vergelijking. Sinds fase 3 ook
-  47 foutscenario's, het herstel door de originele Dovecot opnieuw te
-  compileren en een stabiliteitstest van 3 uur. Stand 12 december 2026 en
+  49 foutscenario's, het herstel door de originele Dovecot opnieuw te
+  compileren en een stabiliteitstest van 3 uur. Stand 14 december 2026 en
   het eindartifact: `docs/productie-gereedheid.md`.
 - Niet getest: FTS (niet gebouwd), LDAP-authenticatie (wel gebouwd, niet in
   gebruik), DirectAdmin zelf en CustomBuild, CSF, SELinux enforcing, echt

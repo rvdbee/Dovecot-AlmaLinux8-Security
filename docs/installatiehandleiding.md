@@ -16,8 +16,8 @@ controleren, installeren, bewaken en zo nodig terugdraaien.
 | | |
 |---|---|
 | Bestand | `dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz` |
-| SHA-256 | `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d` |
-| Gebouwd, getest en geattesteerd in | run [48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827) van *Build en test* op `main`, commit `fc46717` |
+| SHA-256 | `75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748` |
+| Gebouwd, getest en geattesteerd in | run [49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489) van *Build en test* op `main`, commit `dcf9abf` |
 | Te downloaden tot | ongeveer 12 maart 2027 (GitHub bewaart de oplevering 90 dagen) |
 
 Download de oplevering ruim vóór die datum en bewaar haar zelf. Daarna kan
@@ -66,7 +66,7 @@ Op een werkstation met de GitHub CLI (`gh`), niet op DA01. Op macOS gebruik
 je `shasum -a 256` in plaats van `sha256sum`.
 
 ```sh
-gh run download 48976039827 -R rvdbee/Dovecot-AlmaLinux8-Security -n dovecot-2.4.1-4-da8-security.1-el8.x86_64 -D dovecot-2.4.1-4-da8-security.1-el8.x86_64
+gh run download 49299938489 -R rvdbee/Dovecot-AlmaLinux8-Security -n dovecot-2.4.1-4-da8-security.1-el8.x86_64 -D dovecot-2.4.1-4-da8-security.1-el8.x86_64
 ```
 
 ```sh
@@ -90,7 +90,7 @@ Verwacht: `Verification succeeded!`, met als workflow `build-test.yml` op
 sha256sum dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz
 ```
 
-Verwacht: precies `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`. Een andere waarde: stoppen.
+Verwacht: precies `75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748`. Een andere waarde: stoppen.
 
 Maak op DA01 de werkmap aan:
 
@@ -109,7 +109,7 @@ scp dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz reports/tools/conf_digest.p
 Controleer op DA01 dat het bestand onderweg niet is veranderd:
 
 ```sh
-echo 'd8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d  /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz' | sha256sum -c -
+echo '75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748  /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz' | sha256sum -c -
 ```
 
 Verwacht: `/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz: OK`.
@@ -125,7 +125,7 @@ tar -xzf /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz -C /root/da8
 ```
 
 ```sh
-/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/preflight-da8.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d --report /root/da8/preflight.txt --json /root/da8/preflight.json; echo "exitcode $?"
+/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/preflight-da8.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748 --report /root/da8/preflight.txt --json /root/da8/preflight.json; echo "exitcode $?"
 ```
 
 - Exitcode 0: geen blokkerende punten. 1: WARNING's, beoordelen in stap 6.
@@ -225,7 +225,7 @@ gevraagd.
 ### Stap 5. Dry-run
 
 ```sh
-/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d; echo "exitcode $?"
+/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748; echo "exitcode $?"
 ```
 
 De dry-run controleert het artifact, doet de preflight opnieuw en pakt het
@@ -375,13 +375,13 @@ installatie niet af, en alle uitvoer staat ook in het logboek.
 Had de preflight in stap 6 geen enkele WARNING:
 
 ```sh
-/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d --apply --test-account <testmailbox> --test-password-file /root/da8-test.pass; echo "exitcode $?"
+/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748 --apply --test-account <testmailbox> --test-password-file /root/da8-test.pass; echo "exitcode $?"
 ```
 
 Had ze alleen WARNING's die je in stap 6 hebt beoordeeld en geaccepteerd:
 
 ```sh
-/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d --apply --allow-warnings --test-account <testmailbox> --test-password-file /root/da8-test.pass; echo "exitcode $?"
+/root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64/deploy/install-da8-security.sh --artifact /root/da8/dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz --sha256 75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748 --apply --allow-warnings --test-account <testmailbox> --test-password-file /root/da8-test.pass; echo "exitcode $?"
 ```
 
 Het script toont eerst de preflight en het plan en vraagt dan om `JA` te
