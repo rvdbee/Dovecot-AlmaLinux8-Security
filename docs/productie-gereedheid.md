@@ -6,9 +6,9 @@ Stand: 12 december 2026, afronding van fase 3. Build
 `1:2.4.1+dfsg1-6+deb13u7` (DSA-6526-1) plus upstream-fix `58b051c84`.
 
 **Eindartifact:** `dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz` uit run
-[48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827)
-van *Build en test* op `main` (commit `fc46717`), SHA-256
-`d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`.
+[49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489)
+van *Build en test* op `main` (commit `dcf9abf`), SHA-256
+`75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748`.
 Die run heeft het artifact gebouwd, getest en geattesteerd (§10). Alleen dit
 bestand is bedoeld voor DA01.
 
@@ -29,7 +29,7 @@ bestand is bedoeld voor DA01.
 | Kwetsbaarheden | 41 CVE's gerepareerd (byte-identieke Debian-patches, fuzz 0). 8 aanvalspaden nagespeeld: de gepatchte build is op geen enkel pad kwetsbaar, de huidige build van DA01 op 7 van 8 (het achtste pad bestaat pas vanaf 2.4.3) | container |
 | Upstream-tests | `make check` van Dovecot zonder fouten; Pigeonhole 1 bekende upstream-fout, ook in de referentie | container |
 | Functioneel | 22 van 22 (IMAP, POP3, LMTP, ManageSieve, Sieve, TLS, quota, zstd, PAM, passwd-file) | container, en VM onder systemd |
-| Installatie, rollback en foutscenario's | 47 van 47 scenario's met de echte scripts; bij 23 is de fout of het tijdstip van buitenaf opgewekt (signalen, `kill -9`, schrijffouten, stroomuitval), zie §5 | VM |
+| Installatie, rollback en foutscenario's | 49 van 49 scenario's met de echte scripts; bij 23 is de fout of het tijdstip van buitenaf opgewekt (signalen, `kill -9`, schrijffouten, stroomuitval), zie §5 | VM |
 | Herstel door de originele Dovecot opnieuw te compileren (variant 3b) | 115 van 115 controles; omschakelen 7 tot 8 s, waarvan 2 tot 2,5 s zonder IMAP, zie §9 | VM |
 | Integratie met Exim, Roundcube, PHP en MariaDB | 9 van 9 mailstromen in vier fasen; installatie onder belasting met hoogstens 0,8 s zonder IMAP-login en 0 van 52 berichten verloren, zie §4 | VM |
 | Korte belastingtest | gepatcht binnen 3% van de referentie; geen fouten, crashes of geheugengroei, zie §6.1 | containers |
@@ -110,9 +110,11 @@ na herinstallatie:
 Tijdens installatie, rollback en herinstallatie loopt een meting: elke 0,25 s
 een IMAP-login en elke seconde een SMTP-bericht.
 
-Uitkomst in de run van het eindartifact
-([run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827)):
-**geslaagd**, 9 van 9 mailstromen in alle vier fasen.
+Uitkomst: **geslaagd**, 9 van 9 mailstromen in alle vier fasen, in de run van
+het vorige eindartifact
+([run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827), de cijfers hieronder) en
+opnieuw in de run van het huidige eindartifact
+([run 49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489)).
 
 | Meting | Installatie | Rollback | Herinstallatie |
 |---|---|---|---|
@@ -194,7 +196,7 @@ herstart van de VM zonder sync (`sysrq b`) voor stroomuitval.
 
 | Groep | Scenario's | Echt / opgewekt |
 |---|---|---|
-| Preflight, dry-run en ABI | preflight alleen-lezen en geanonimiseerd; dry-run in een privé mount-namespace; actieve FTS-plugin; module, los programma, plugin per gebruiker en proces met een vervangen programma die niet uit het artifact komen | 7 / 0 |
+| Preflight, dry-run en ABI | preflight alleen-lezen en geanonimiseerd; dry-run in een privé mount-namespace; actieve FTS-plugin; module, los programma, plugin per gebruiker en proces met een vervangen programma die niet uit het artifact komen; maildirlock van DirectAdmin (profiel, vergrendeling, installatie en rollback); zelf gebouwde zstd 1.5.1 in `/usr/local/lib` | 9 / 0 |
 | Geweigerd vóór de omschakeling | verkeerde SHA-256, beschadigd archief, `../` in het archief, ontbrekende bibliotheek die de oude installatie zou maskeren, configuratiefout, te weinig ruimte (2x), losse `doveadm`-opdracht, SIGTERM tijdens de voorbereiding, CustomBuild bezig, schrijffout bij het vastleggen van de back-up | 9 / 2 |
 | Gewijzigd tussen preflight en omschakeling | Dovecot-bestand, configuratie, CustomBuild start, vreemde module verschijnt | 0 / 4 |
 | Fout na het begin van de omschakeling | nieuwe build start niet, LMTP of authenticatie werkt niet, onveranderbaar bestand, `rename` faalt halverwege, SIGTERM tijdens het vervangen, Ctrl-C tijdens de gezondheidscontrole, `doveadm` start tijdens het stoppen, iets anders start Dovecot, Dovecot van buitenaf gestart tussen stoppen en weghalen | 3 / 7 |
@@ -202,18 +204,19 @@ herstart van de VM zonder sync (`sysrq b`) voor stroomuitval.
 | Stroomuitval | tijdens het klaarzetten, halverwege het vervangen, direct na de installatie, halverwege het terugzetten | 0 / 4 |
 | Gewone gang | installatie, tweede installatie, rollback, tweede rollback, SSH-verbinding valt weg | 5 / 0 |
 | Bewaking en herstel | nieuwe officiële versie en gewijzigde bestanden gemeld; CustomBuild overschrijft de build (gemeld, exitcode 4, ook in syslog); beschadigde back-up en een rollback die zelf mislukt en daarna wordt hersteld | 0 / 3 |
-| **Totaal** | **47** | **24 / 23** |
+| **Totaal** | **49** | **26 / 23** |
 
 Configuratie, certificaten, `/etc/virtual`, de DirectAdmin-unit en een
 bestaande mailbox worden in elk scenario op inhoud, rechten en tijdstempels
 gecontroleerd.
 
-Uitkomst: **47 van 47 geslaagd** in elke run sinds de review
+Uitkomst: **49 van 49 geslaagd** in de run van het eindartifact
+([49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489)). Daarvoor 47 van 47 in elke run sinds de review, vóór de twee nieuwe scenario's
 ([48933166932](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48933166932),
 [48951437533](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48951437533),
 [48970683697](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48970683697)
 en [48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827),
-de run van het eindartifact).
+de run van het vorige eindartifact).
 
 Aandachtspunt: Dovecot 2.4 maakt bij elk inlezen van de configuratie (ook
 `doveconf -n`) een anoniem tijdelijk bestand in `/tmp` en verwijdert dat
@@ -231,9 +234,12 @@ en STARTTLS, LMTP-aflevering tot 5 MB en ManageSieve; een grote mailbox
 Sieve-regels; een duurtest voor geheugengroei van lang-levende processen; 20
 reloads en 10 herstarts onder belasting; valgrind memcheck.
 
-Uitkomst in de run van het eindartifact
-([run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827)):
-**geslaagd**. Ter vergelijking de eerdere run 48970683697 (zelfde code).
+Uitkomst: **geslaagd** in de run van het vorige eindartifact
+([run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827), de cijfers hieronder; ter
+vergelijking de eerdere run 48970683697, zelfde code) en in de run van het
+huidige eindartifact
+([run 49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489): referentie 1063,5,
+gepatcht 1051,9 bewerkingen per seconde, -1%).
 
 | Meting | Referentie | Gepatcht | Run 48970683697 (ref. / gepatcht) |
 |---|---|---|---|
@@ -491,36 +497,38 @@ van *Build en test* gebeurt het volgende:
 
 | Resultaat | Betrekking op het eindartifact |
 |---|---|
-| VM: 47 scenario's, herstel via CustomBuild, integratie | Precies dit bestand, in de run van het eindartifact |
+| VM: 49 scenario's, herstel via CustomBuild, integratie | Precies dit bestand, in de run van het eindartifact |
 | Container: functioneel, CVE, rollback, ABI, korte belastingtest | Dezelfde build waaruit het eindartifact is gemaakt, in dezelfde run |
 | Upstream-tests (`make check`) | Dezelfde build, in dezelfde run |
 | Stabiliteitstest van 3 uur | Een eerdere build uit exact dezelfde bouwinvoer, met de deploy-scripts van vóór de review (§6.2) |
-| Eerdere runs genoemd in dit rapport | Dezelfde code als het eindartifact (run 48970683697 op commit `d1244c2` heeft dezelfde bestanden als `fc46717`), maar een andere compilatie |
+| Eerdere runs genoemd in dit rapport | Dezelfde bouwinvoer en patches als het eindartifact, maar een andere compilatie en de deploy-scripts van vóór PR 5 (runs 48970683697 en 48976039827) |
 
-**Controle op het eindartifact** (12 december 2026, run 48976039827):
+**Controle op het eindartifact** (14 december 2026, run 49299938489):
 
-- Alle 16 jobs van de run zijn geslaagd. In deze run zelf: 111
+- Alle 16 jobs van de run zijn geslaagd. In deze run zelf: 115
   eenheidstests; 168 Debian-patches byte-identiek aan de geverifieerde
-  Debian-bron; functionele tests 22 van 22; CVE-aanvalspaden gepatcht 0 van 8
-  kwetsbaar, referentie 7 van 8; upstream-tests zonder nieuwe fouten
-  (Pigeonhole: de bekende upstream-fout); ABI 50 bestanden vergeleken, 0
-  incompatibel, gemengde test 22 van 22; korte belastingtest geslaagd; in de
-  VM 47 van 47 scenario's, 115 van 115 herstelcontroles en 9 van 9
-  mailstromen in vier fasen.
+  Debian-bron; functionele en CVE-tests (gepatcht 0 van 8 kwetsbaar);
+  upstream-tests; ABI 50 bestanden vergeleken, 0 incompatibel, gemengde test
+  22 van 22; korte belastingtest geslaagd (-1% doorvoer); in de VM 49 van 49
+  scenario's (waaronder maildirlock 38 van 38 en zstd 1.5.1 7 van 7), 115
+  van 115 herstelcontroles en de integratie met Exim, Roundcube, PHP en
+  MariaDB.
 - De job *Installatie-artifact samenstellen* maakte het bestand met SHA-256
-  `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`. Alle
-  drie VM-jobs noemen precies die SHA-256, controleerden het bestand met
-  `sha256sum -c` en installeerden het met `--sha256`. De opleverjob noemt
-  dezelfde SHA-256 in `SHA256SUMS`.
-- [Attestatie 80269061](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/attestations/80269061)
-  (Sigstore, Rekor-logindex 4370959612) dekt dit bestand en de vijf andere
+  `75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748`. Alle
+  drie VM-jobs noemen precies die SHA-256. De opleverjob noemt dezelfde
+  SHA-256 in `SHA256SUMS`.
+- [Attestatie 81034957](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/attestations/81034957)
+  (Sigstore, Rekor-logindex 4400005813) dekt dit bestand en de vijf andere
   opleverbestanden. Ze noemt als bron `.github/workflows/build-test.yml` op
-  `refs/heads/main`, commit `fc467175c8fccb8f9117b68c907e39674695b6ea`,
-  run 48976039827.
+  `refs/heads/main`, commit `dcf9abf8addff9ba9e648d4c4eb68782f91cbdfe`,
+  run 49299938489.
 - SBOM: 23 componenten, 139 patches voor Dovecot en 27 voor Pigeonhole.
-- Commit `fc46717` heeft exact dezelfde bestanden als `d1244c2`, waarop
-  run 48970683697 dezelfde tests eerder ook zonder fouten doorliep.
-- De oplevering is bij GitHub te downloaden tot 12 maart 2027.
+- Ten opzichte van het vorige eindartifact (run 48976039827, SHA-256
+  `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`) zijn
+  alleen de deploy-scripts, de tests en de documentatie gewijzigd (PR 5:
+  dsync-koppeling en maildirlock in de preflight); de Debian-patches en de
+  bouwinvoer zijn gelijk.
+- De oplevering is bij GitHub te downloaden tot 14 maart 2027.
 
 **Herkomst.** De bronarchieven zijn de door Dovecot ondertekende releases
 (SHA-256 vastgezet in `sources/sha256sums.lock`); de 168 Debian-patches zijn
@@ -585,7 +593,7 @@ attestatie.
 |---|---|---|
 | DA01 wijkt af van de DirectAdmin-standaard (eigen instellingen, plugins, paden) | Nieuwe build start niet of gedraagt zich anders | Preflight en dry-run op DA01 (de nieuwe build tegen de echte configuratie, `ldd` op alle onderdelen); automatische rollback |
 | Een module of programma van buiten het artifact | Geheugenfouten door de andere struct-indeling | FAIL in preflight en installatie, ook vlak voor de omschakeling (§7) |
-| Een achtergebleven `/usr/bin/dsync` of het maildirlock van DirectAdmin | FAIL in de preflight (artifact tot run 48976039827) | Opgelost in de preflight, zie §7 |
+| Een achtergebleven `/usr/bin/dsync` of het maildirlock van DirectAdmin | FAIL in de preflight van het vorige artifact (run 48976039827) | Opgelost in de preflight, zie §7 |
 | CustomBuild bouwt Dovecot opnieuw (handmatig of automatisch) | De ongepatchte versie staat er weer, kwetsbaar maar werkend | Maatregelen in §16; de bewaking meldt het; opnieuw installeren is getest |
 | Hoe CustomBuild de versie bepaalt | Een vastzetting werkt mogelijk anders dan verwacht | De versie heeft hetzelfde nummer (`2.4.1-4`), alleen de revisie tussen haakjes verschilt ([versie-aanduiding.md](versie-aanduiding.md)); dagelijkse bewaking |
 | Gedrag onder echt verkeer en over langere tijd | Trager of meer geheugen | 3 uur zonder verschil met de referentie; bewaking na de installatie (§16) |

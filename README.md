@@ -107,15 +107,15 @@ stabiliteitstest van 3 uur gedraaid. Details: `docs/productie-gereedheid.md`.
 
 | Onderdeel | Resultaat |
 |---|---|
-| Installatie, rollback en foutscenario's (VM) | **47 van 47 geslaagd**; bij 23 is de fout van buitenaf opgewekt (signalen, `kill -9`, schrijffouten, stroomuitval) |
+| Installatie, rollback en foutscenario's (VM) | **49 van 49 geslaagd**; bij 23 is de fout van buitenaf opgewekt (signalen, `kill -9`, schrijffouten, stroomuitval) |
 | Herstel door de originele Dovecot opnieuw te compileren (VM) | **115 van 115 controles**; omschakelen in 7 tot 8 s, waarvan 2 tot 2,5 s zonder IMAP |
 | Integratie met Exim 4.100.3, Roundcube 1.7.7, PHP en MariaDB 10.6 Community (VM) | **9 van 9 mailstromen**; installatie onder belasting met hoogstens 0,8 s zonder IMAP-login en 0 van 52 berichten verloren. DA01 gebruikt MariaDB 10.6 Enterprise; die is niet getest. Dovecot zelf gebruikt in de DirectAdmin-configuratie geen database |
 | Stabiliteitstest van 3 uur (VM, gepatcht naast referentie) | **Formeel niet geslaagd, oorzaak buiten de patch**: 1 van 39.154 berichten verloren door gedrag van Exim 4.100.3 bij een eigen herstart (in de Exim-bron aangetoond en zonder Dovecot nagebootst), en in beide builds 1 LMTP-aflevering die rond een reload als mislukt werd gemeld terwijl het bericht er was. Verder geen verschil: zo'n 408.000 bewerkingen per build, 0 fouten buiten herstarts, 0 crashes, geen geheugengroei ([run 48951438040](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48951438040)) |
 | ABI | Elke module of elk programma op de server dat niet uit het artifact komt, is NO-GO. Alleen een koppeling naar een bestand van het artifact (zoals `/usr/bin/dsync -> doveadm`) en het maildirlock van DirectAdmin met exact het gecontroleerde profiel tellen niet mee ([§7](docs/productie-gereedheid.md#losse-programmas)) |
 
 **Eindartifact:** `dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz` uit
-[run 48976039827](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/48976039827)
-op `main` (commit `fc46717`), SHA-256 `d8e8330d02d393405fc1bee1182c5022acabf41749347486ec66cf5e84555e7d`, met attestatie. Welke
+[run 49299938489](https://github.com/rvdbee/Dovecot-AlmaLinux8-Security/actions/runs/49299938489)
+op `main` (commit `dcf9abf`), SHA-256 `75b3d7f76a523da1ca4cf91a511fad88af851a086534b222d159cc2eaf1ab748`, met attestatie. Welke
 testresultaten precies op dit bestand betrekking hebben, staat in §10 van
 `docs/productie-gereedheid.md`.
 
@@ -139,7 +139,7 @@ grenzen daarvan staan in `docs/productie-gereedheid.md`.
 
 Het installatie-artifact staat bij een groene run van *Build en test*
 (Actions → run → Artifacts): `dovecot-2.4.1-4-da8-security.1-el8.x86_64`.
-GitHub bewaart het 90 dagen. Het eindartifact komt uit run 48976039827; ophalen
+GitHub bewaart het 90 dagen. Het eindartifact komt uit run 49299938489; ophalen
 en controleren: `docs/installatiehandleiding.md`, stap 1.
 
 ## Structuur
