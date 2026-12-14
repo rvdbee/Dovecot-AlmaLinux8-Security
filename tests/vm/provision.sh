@@ -26,7 +26,7 @@ mapfile -t TP < <(grep -vE '^\s*(#|$)' "$R/build/packages-test.txt")
 # strace: de tests wekken er fouten mee op van buitenaf (één systeemaanroep
 # op één pad laten mislukken, ophouden of het script daar hard beëindigen).
 dnf_install "${RT[@]}" "${TP[@]}" file rsyslog acl attr policycoreutils libselinux-utils lsof psmisc logrotate tar \
-  gzip strace e2fsprogs
+  gzip strace e2fsprogs gcc make
 systemctl enable --now rsyslog >/dev/null 2>&1 || true
 echo "::endgroup::"
 
@@ -43,6 +43,19 @@ for _ in $(seq 1 60); do [ -S /var/run/dovecot/lmtp ] && break; sleep 0.5; done
 [ -S /var/run/dovecot/lmtp ] || { journalctl -u dovecot --no-pager | tail -50; exit 1; }
 systemctl --no-pager status dovecot | head -5
 dovecot --version
+echo "::endgroup::"
+
+echo "::group::VM: maildirlock uit de DirectAdmin-bron, gebouwd tegen de referentiebuild"
+# Zoals CustomBuild op de server: custombuild/configure/maildirlock/maildirlock.c
+# (gecontroleerd tegen directadmin/SHA256SUMS) tegen de geïnstalleerde
+# 2.4.1-4-headers en -bibliotheken, met RPATH /usr/lib64/dovecot zoals op de
+# productieserver (geen linkerconfiguratie voor Dovecot). Het programma wordt pas in het scenario
+# da-maildirlock op zijn plaats gezet; het binaire bestand verlaat de VM niet.
+gcc -std=gnu11 -O2 -g -fPIE -pie -fstack-protector-strong -I/usr/include/dovecot \
+  -o "$IN/maildirlock-da" "$IN/da/configure/maildirlock/maildirlock.c" \
+  -L/usr/lib64/dovecot -Wl,-rpath,/usr/lib64/dovecot -Wl,--disable-new-dtags \
+  -ldovecot-storage -ldovecot -lm -ldl
+ldd "$IN/maildirlock-da" | grep -E 'dovecot' || true
 echo "::endgroup::"
 
 echo "::group::VM: DirectAdmin-omgeving (synthetisch) en testaccounts"

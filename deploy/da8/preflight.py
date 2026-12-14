@@ -298,8 +298,22 @@ def run_preflight(art=None, sanitizer=None):
                            "(CVE-2025-59031: het script is onveilig en wordt niet meer geleverd). Het blijft staan "
                            "en wordt alleen gebruikt als de configuratie ernaar verwijst (FTS-decoder); zie "
                            "docs/productie-gereedheid.md.")
+        helpers = inv.da_helpers_present(art.files)
+        for rel, ok, why in helpers:
+            if not ok:
+                det.append("/%s wijkt af van het gecontroleerde profiel van het DirectAdmin-hulpprogramma: %s"
+                           % (rel, why))
         rep.add("modules", "Programma's, bibliotheken en modules op de server die niet in het artifact zitten",
                 FAIL if foreign else (INFO if other else PASS), det or "geen")
+        okh = [(rel, why) for rel, ok, why in helpers if ok]
+        if okh:
+            rep.add("da-hulpprogramma", "DirectAdmin-hulpprogramma buiten het artifact (maildirlock)", WARN,
+                    ["/%s: %s" % x for x in okh] +
+                    ["CustomBuild bouwt dit programma zelf (configure/maildirlock/maildirlock.c) en DirectAdmin "
+                     "gebruikt het in scripts/dovecot_compress.sh. Het blijft staan en gebruikt na de installatie "
+                     "de gepatchte bibliotheken. Het gebruikt alleen functies en structuren die geen enkele patch "
+                     "wijzigt; CI test precies dit programma, gebouwd tegen de originele 2.4.1-4, op de gepatchte "
+                     "bibliotheken. Zie docs/productie-gereedheid.md, §7 (maildirlock)."])
     procs = inv.dovecot_processes()
     old = [p for p in procs if p[2]]
     loose = inv.standalone_processes(procs)

@@ -145,6 +145,17 @@ Bron: `NEWS` en commitgeschiedenis van https://github.com/dovecot/core
   als mislukt worden gemeld terwijl het bericht wel is opgeslagen. Exim biedt
   het dan later opnieuw aan, wat een dubbel bericht kan geven; er gaat niets
   verloren. Ook de huidige build van DA01 doet dit.
+- Staat er een zelf gebouwde zstd in `/usr/local/lib`, dan gaat die via de
+  linker vóór de RPM-versie, voor alle programma's op de server, ook voor
+  Dovecot. Controleer de versie tegen bekende kwetsbaarheden (bijvoorbeeld
+  CVE-2026-124851 in 1.5.1 t/m 1.5.7, opgelost in 1.6.0). Dit project wijzigt
+  geen systeembibliotheken. De gepatchte build werkt met zo'n nieuwere versie
+  (VM-scenario `zstd-usr-local`, zstd 1.5.1).
+- Laden de door DirectAdmin beheerde bestanden in `/etc/dovecot/conf/` de
+  plugin `mail_compress` terwijl `options.conf` `mail_compress=no` zegt, dan
+  kan een herschrijving door CustomBuild (bijvoorbeeld bij herstel 3a) de
+  plugin laten verdwijnen, en worden eerder gecomprimeerde berichten
+  onleesbaar. Zie herstel 3a, controle 5, in `docs/rollback.md`.
 - Na een rollback zijn alle kwetsbaarheden terug. De bestaande maatregelen op
   DA01 (o.a. `restart_request_count = 1`, `client_limit = 1`, ManageSieve
   afgeschermd) blijven daarom ook na installatie zinvol; verwijder ze niet.

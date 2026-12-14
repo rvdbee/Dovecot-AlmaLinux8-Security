@@ -367,7 +367,10 @@ bibliotheken plus alle 39 plugins en modules uit de referentiebuild.
   worden samen vervangen.
 - Een module of programma van buiten het artifact, gebouwd tegen de oude
   headers, laadt zonder melding maar kan geheugen verkeerd lezen. Daarom is
-  dit een **NO-GO zonder uitzondering**. De preflight en de installatie geven
+  dit een **NO-GO**, met als enige uitzonderingen de twee hieronder
+  omschreven gevallen (een koppeling naar een bestand van het artifact, en
+  het maildirlock van DirectAdmin met exact het gecontroleerde profiel); geen
+  algemene uitzondering voor modules. De preflight en de installatie geven
   FAIL bij elk programma, elke bibliotheek en elke module in de
   Dovecot-mappen die niet uit het artifact komt, ook in de mappen waaruit
   Dovecot alles automatisch laadt (`auth`, `dict`, `doveadm`, `settings`),
@@ -382,18 +385,53 @@ bibliotheken plus alle 39 plugins en modules uit de referentiebuild.
 ### Losse programma's
 
 Een programma dat tegen de Dovecot-bibliotheken is gelinkt maar niet uit het
-artifact komt, zou na de installatie de nieuwe bibliotheken gebruiken.
-Voorbeelden zijn `maildirlock` (geleverd door Dovecot 2.3, niet meer door
-2.4) of een zelf gebouwd hulpprogramma. Ook dat is FAIL in de preflight.
+artifact komt, zou na de installatie de nieuwe bibliotheken gebruiken. Dat is
+FAIL in de preflight, met twee nauw omschreven gevallen die op een server
+met een CustomBuild-geschiedenis te verwachten zijn:
 
-Bekend geval: Dovecot 2.3 installeerde `/usr/bin/dsync` als koppeling naar
-`doveadm`; Dovecot 2.4 doet dat niet meer. Is DA01 ooit van 2.3 naar 2.4
-gegaan, dan staat die koppeling er mogelijk nog. De huidige preflight meldt
-haar dan als los programma (FAIL), hoewel ze na de installatie gewoon naar de
-nieuwe `doveadm` wijst. Een kleine correctie van de preflight hiervoor is
-klaar, maar bewust niet opgenomen: ze zou een nieuw artifact vragen. Meldt
-de preflight op DA01 alleen deze koppeling, dan volgt die correctie met een
-nieuwe run; zie de installatiehandleiding, stap 6.
+- **`/usr/bin/dsync` als koppeling naar `doveadm`.** Dovecot 2.3 maakte die
+  koppeling aan; Dovecot 2.4 niet meer, maar ruimt haar ook niet op. Een
+  symlink waarvan het uiteindelijke doel een bestand uit het artifact is,
+  bevat geen eigen code en telt niet als vreemde code. Een losstaand
+  programma `dsync`, of een koppeling naar iets anders, blijft FAIL. In
+  Dovecot 2.4.1 heeft de naam `dsync` geen eigen betekenis meer
+  (`doveadm_dsync_main` bestaat niet meer): `dsync X` doet hetzelfde als
+  `doveadm X`, vóór en na de installatie.
+- **`/usr/libexec/dovecot/maildirlock` van DirectAdmin.** Dovecot heeft
+  maildirlock in 2.4.0 geschrapt. CustomBuild bouwt het zelf uit
+  `custombuild/configure/maildirlock/maildirlock.c` tegen de geïnstalleerde
+  Dovecot, en `scripts/dovecot_compress.sh` van DirectAdmin roept het aan via
+  `doveadm exec maildirlock <map> <seconden>`. Het wordt niet verwijderd. Het
+  telt alleen niet als vreemde code als het exact dit profiel heeft
+  (`deploy/da8/inventory.py`, `DA_HELPERS`): een gewoon bestand van root,
+  niet schrijfbaar voor anderen, met als enig bibliotheekzoekpad (RPATH) `/usr/lib64/dovecot` (zoals CustomBuild het bouwt), met alleen
+  `libdovecot-storage.so.0`, `libdovecot.so.0`, `libm`, `libdl` en `libc`,
+  en uit Dovecot uitsluitend deze 19 functies: `dec2str`,
+  `file_dotlock_create`, `file_dotlock_delete`, `i_close_fd_path`, `i_error`,
+  `i_fatal`, `io_loop_create`, `io_loop_destroy`, `io_loop_run`,
+  `io_loop_stop`, `lib_deinit`, `lib_init`, `lib_signals_deinit`,
+  `lib_signals_init`, `lib_signals_set_expected`, `lib_signals_set_handler`,
+  `str_to_uint`, `t_strconcat`, `write_full`. Elke afwijking blijft FAIL. De
+  preflight geeft dan een WARNING met deze toelichting.
+  - *Waarom dit veilig is:* geen enkele patch wijzigt de broncode of de
+    headers van file-dotlock, ioloop, lib-signals, failures, strfuncs,
+    strnum, write-full of fd-util. De enige structuur die het programma zelf
+    vult en doorgeeft, `struct dotlock_settings` (velden `timeout`,
+    `stale_timeout`, `use_excl_lock`, `nfs_flush`, `use_io_notify`), is
+    ongewijzigd, net als de constanten uit `maildir-uidlist.h`. In de headers
+    van `src/lib` komen alleen commentaar en nieuwe declaraties bij
+    (`str_equals_hash_timing_safe`, `t_openat_safe*`, `str_stable_hash`,
+    `hash_init`); bestaande declaraties en structuren blijven gelijk. De
+    enige gedragswijziging op het pad van het programma is dat `lib_init()`
+    nu ook een willekeurige hash-seed zet (hardening van `str_hash`).
+  - *Getest (VM, scenario `da-maildirlock`):* het programma wordt gebouwd uit
+    het DirectAdmin-bestand tegen de referentiebuild, zoals CustomBuild doet,
+    en moet aan het profiel voldoen. Daarna: vergrendelen, een tweede
+    vergrendeling die wacht en na de time-out opgeeft, vrijgeven met SIGTERM
+    (lockbestand weg) en opnieuw vergrendelen, op de referentiebuild, na de
+    installatie (gepatchte bibliotheken, `ldd -r` zonder ontbrekende
+    symbolen) en na de rollback. Het programma blijft bit voor bit gelijk.
+    Alleen synthetische maildirs.
 
 ## 8. FTS (Xapian/flatcurve) en `decode2text.sh`
 
@@ -547,7 +585,7 @@ attestatie.
 |---|---|---|
 | DA01 wijkt af van de DirectAdmin-standaard (eigen instellingen, plugins, paden) | Nieuwe build start niet of gedraagt zich anders | Preflight en dry-run op DA01 (de nieuwe build tegen de echte configuratie, `ldd` op alle onderdelen); automatische rollback |
 | Een module of programma van buiten het artifact | Geheugenfouten door de andere struct-indeling | FAIL in preflight en installatie, ook vlak voor de omschakeling (§7) |
-| Een achtergebleven `/usr/bin/dsync` | FAIL in de preflight terwijl er geen echt probleem is | Kleine correctie klaar (§7); installatiehandleiding stap 6 |
+| Een achtergebleven `/usr/bin/dsync` of het maildirlock van DirectAdmin | FAIL in de preflight (artifact tot run 48976039827) | Opgelost in de preflight, zie §7 |
 | CustomBuild bouwt Dovecot opnieuw (handmatig of automatisch) | De ongepatchte versie staat er weer, kwetsbaar maar werkend | Maatregelen in §16; de bewaking meldt het; opnieuw installeren is getest |
 | Hoe CustomBuild de versie bepaalt | Een vastzetting werkt mogelijk anders dan verwacht | De versie heeft hetzelfde nummer (`2.4.1-4`), alleen de revisie tussen haakjes verschilt ([versie-aanduiding.md](versie-aanduiding.md)); dagelijkse bewaking |
 | Gedrag onder echt verkeer en over langere tijd | Trager of meer geheugen | 3 uur zonder verschil met de referentie; bewaking na de installatie (§16) |
@@ -587,7 +625,7 @@ attestatie.
 - een WARNING die niet verklaard kan worden;
 - een rode job of een ontbrekende attestatie in de run van het eindartifact,
   of een SHA-256 die afwijkt;
-- FTS in gebruik, of een module of programma van buiten het artifact;
+- FTS in gebruik, of een module of programma van buiten het artifact (behalve de twee gevallen in §7);
 - DirectAdmin biedt inmiddels een officiële, beveiligde Dovecot die op
   AlmaLinux 8 bouwt; die heeft dan de voorkeur;
 - er is een nieuwe kwetsbaarheid die deze build niet dekt;

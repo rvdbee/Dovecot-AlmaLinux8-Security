@@ -24,7 +24,7 @@ handmatig gestarte run). Alleen die runs krijgen een attestatie; runs van pull
 requests niet.
 
 ```sh
-gh run download <run-id> -R rvdbee/Dovecot-AlmaLinux8-Security -n dovecot-2.4.1-4-da8-security.1-el8.x86_64
+gh run download <run-id> -R rvdbee/Dovecot-AlmaLinux8-Security -n dovecot-2.4.1-4-da8-security.1-el8.x86_64 -D dovecot-2.4.1-4-da8-security.1-el8.x86_64
 cd dovecot-2.4.1-4-da8-security.1-el8.x86_64
 sha256sum -c SHA256SUMS
 gh attestation verify dovecot-2.4.1-4-da8-security.1-el8.x86_64.tar.gz \
